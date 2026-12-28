@@ -423,3 +423,13 @@ The gain in PR-AUC is 0.101, with an interval of 0.091 to 0.110.
 **One rerun:** The first run failed while saving, before any result was seen (E-017). The models were identical in both runs.
 **The old alerts** stay in the database under their own model version, so the two can be told apart.
 **Learn:** A gain seen while tuning is a hope. A gain on fresh data is a result.
+
+## D-039: Compare with published papers, but do not quote it as our result
+Accepted, 2026-12-29, phase 2
+
+**Problem:** Published papers test HI-Small differently, so their F1 cannot be compared with our report.
+**Decision:** Score our model their way too, with `ml/papers.py`, and keep it apart from our main result.
+**Result:** F1 79.4 (range 75.8 to 82.1), up from 71.7 for our first hybrid. The best published result we found is ExSTraQt with 78.9, or 80.9 on another split.
+**How to say it honestly:** "Level with the best published result, while using only past payments." Not "the best", because the gap is smaller than our own margin of error and part of the test covers day 8, which we used to choose ideas.
+**Main result:** Still the HI-Medium test in D-038, because that data was completely new.
+**Learn:** Compare like with like, then say how sure you are.

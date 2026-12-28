@@ -90,3 +90,11 @@ def test_partners_are_counted_as_people_not_payments() -> None:
         assert not torch.allclose(one, five, atol=1e-3)
         order = torch.tensor([3, 0, 4, 1, 2])
         torch.testing.assert_close(layer(events, partner[:, order], mask)[1], five)
+
+
+def test_best_threshold_gives_the_highest_f1() -> None:
+    from ml.papers import best_threshold
+
+    y = np.array([1, 0, 1, 0, 0, 1])
+    score = np.array([0.9, 0.8, 0.7, 0.4, 0.3, 0.1])
+    assert best_threshold(y, score) == 0.7
