@@ -14,10 +14,12 @@ AML investigation platform, built in seven phases. Read `docs/plan.md` first.
 ## Commands
 - Start: `docker compose up -d --build`
 - Load data: `uv run python -m data_tools.load`, then `uv run python -m data_tools.synthetic`
+- Risk model, in order: `uv run python -m ml.features`, then `uv run --group gnn python -m` with `ml.gnn`, `ml.train`, `ml.evaluate`, `ml.report`
 - Test: `uv run pytest`
 - Lint: `uv run ruff check .` and `uv run ruff format .`
 
 ## Layout
 - `backend/spur`: API, settings, database roles and migrations
 - `data_tools`: loader and synthetic data, run on the host and never shipped in the API image
+- `ml`: features, models, final test and report. Days 9 and 10 have been used for the final test, so never tune on them (D-025, D-030)
 - Database roles: `owner` (setup and loading), `app`, `agent`, `pipeline` (the only limited role that reads labels), `synth` (writes synthetic data, cannot read labels)

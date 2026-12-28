@@ -1,6 +1,6 @@
 # Spur: Backend Design and Seven-Phase Plan
 
-Status: approved on 28 December 2026. Phase 1 is built; phase 2 waits for its briefing.
+Status: approved on 28 December 2026. Phases 1 and 2 are built; phase 3 waits for its briefing.
 Reasoning for each choice is in [decisions.md](decisions.md) (D-numbers). Problems are in [error.md](error.md) (E-numbers).
 
 ## 1. The seven phases
@@ -10,7 +10,7 @@ The backend comes first, then evaluation, then the frontend.
 | Phase | Build | What you learn | Finished when |
 |---|---|---|---|
 | 1. Foundation and data | Repo, Docker Compose, Postgres, migrations, loader, synthetic profiles, label isolation | Data modelling, database roles, data validation | One command starts the stack, row counts match the source, and a test proves the app cannot read labels |
-| 2. Risk model | Past-only features, baselines, XGBoost, calibration, alerts | Leakage, imbalanced data, time splits | Metrics can be reproduced and the model is compared with the simple baselines |
+| 2. Risk model | Past-only features, baselines, XGBoost, LightGBM, a GNN, calibration, alerts | Leakage, imbalanced data, time splits | Metrics can be reproduced and the model is compared with the simple baselines |
 | 3. Cases and single agent | Case grouping, LLM client, tools, evidence ledger, verifier, one agent, human approval, API, login | Tool calling, structured output, LangGraph state, human-in-the-loop | One case runs from alert to decision through the API and survives a restart |
 | 4. Multi-agent team | Planner, specialists, defence agent, routing, ask-the-case, injection defence | Orchestration, parallel agents, prompt security | The team runs on the same cases as phase 3 with the same tools |
 | 5. Agent evaluation | Case sets, graders, comparisons, ablations, statistics | Agent evals (section 5) | Stored results compare all systems, with confidence intervals |
@@ -34,7 +34,7 @@ flowchart LR
     ETL --> PG[(PostgreSQL)]
     ETL --> PQ[Parquet]
     PQ --> FEAT[Features in DuckDB]
-    FEAT --> MODEL[XGBoost scorer]
+    FEAT --> MODEL[XGBoost and GNN scorer]
     MODEL --> ALERT[Alerts]
     ALERT --> CASE[Case builder]
     CASE --> PG
@@ -135,11 +135,11 @@ HI-Small, 1 to 10 September only. Counts were measured from the file.
 | Set | Days | Transactions | Laundering |
 |---|---|---|---|
 | Train | 1 to 6 | 3,248,921 (64%) | 2,530 |
-| Validation | 7 to 8 | 965,524 (19%) | 1,036 |
+| Validation | 7 to 8 (7 tunes, 8 chooses, D-025) | 965,524 (19%) | 1,036 |
 | Test | 9 to 10 | 862,792 (17%) | 956 |
 | Excluded tail | 11 to 18 | 1,108 | 655 |
 
-Laundering schemes that cross a boundary are tagged, and results are reported with and without them.
+Recall is reported separately for schemes that began before day 9 and those that began on day 9 or 10. Results are in [the phase 2 report](reports/phase2_risk_model.md).
 
 ## 5. Phase 5: agent evaluation
 

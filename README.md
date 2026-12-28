@@ -4,7 +4,7 @@
 
 Spur is a learning project. The goal is to turn raw transaction alerts into evidence-backed case files, with a human making every decision. It runs on synthetic data and makes no claim to catch real criminals.
 
-Current state: phase 1 of 7 (database, data loading and label protection) is built. Phase 2 (the risk model, in `ml/`) is in progress. The AI agents and the user interface do not exist yet. See [the plan](docs/plan.md).
+Current state: phases 1 and 2 of 7 are built: the database, data loading, label protection, and a risk model that raises alerts. The AI agents and the user interface do not exist yet. See [the plan](docs/plan.md).
 
 ## Run it
 
@@ -37,6 +37,20 @@ uv run python -m data_tools.synthetic
 
 Each takes about a minute on the development PC. Loading again clears the synthetic data, so run both.
 
+## Train the risk model
+
+This needs an NVIDIA graphics card for reasonable speed. The trained models are not in this repository.
+
+```
+uv run python -m ml.features
+uv run --group gnn python -m ml.gnn
+uv run --group gnn python -m ml.train
+uv run --group gnn python -m ml.evaluate
+uv run --group gnn python -m ml.report
+```
+
+On two days of simulated payments that the models had not seen, 53.9% of alerts were laundering, and they covered 55.4% of all laundering. The [report](docs/reports/phase2_risk_model.md) has every comparison, the confidence intervals and the limits.
+
 ## Test
 
 ```
@@ -53,6 +67,7 @@ The database must be running. Tests use a separate `spur_test` database. Checks 
 | [plan.md](docs/plan.md) | Design and phases |
 | [decisions.md](docs/decisions.md) | What was chosen, and why |
 | [error.md](docs/error.md) | What went wrong, and how it was fixed |
+| [phase2_risk_model.md](docs/reports/phase2_risk_model.md) | Risk model results and charts |
 
 ## Data credit
 

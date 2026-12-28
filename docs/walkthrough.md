@@ -1,7 +1,7 @@
 # Spur Explained, Step by Step
 
 A plain-language guide to how Spur will work and why.
-Status: phase 1 is built. Each later phase starts with a briefing and the owner's go-ahead.
+Status: phases 1 and 2 are built. Each later phase starts with a briefing and the owner's go-ahead.
 
 - Technical design and phases: [plan.md](plan.md)
 - Reasoning behind each choice: [decisions.md](decisions.md)
@@ -33,11 +33,12 @@ Banks flag suspicious transactions, but many alerts are false alarms and each on
 |---|---|
 | Dataset chosen and checked | Done |
 | HI-Small files in `data/raw` | Done, all three |
-| HI-Medium files in `data/raw` | Accounts and patterns done; transactions were still missing when last checked |
+| HI-Medium files in `data/raw` | Present, but not used (D-029) |
 | Backend design and phase plan | Approved |
 | Decision and error logs | Started |
 | Phase 1: database, loader, label lock, synthetic data, tests | Built |
-| Phases 2 to 7 | Not started |
+| Phase 2: risk model, alerts and [report](reports/phase2_risk_model.md) | Built |
+| Phases 3 to 7 | Not started |
 
 ## 3. The data
 
@@ -62,7 +63,7 @@ What we learned from checking it:
 | Phase | What we build |
 |---|---|
 | 1. Foundation and data | Database, loading, and hiding the labels from the app |
-| 2. Risk model | Features, baselines, XGBoost, alerts |
+| 2. Risk model | Features, baselines, XGBoost with a GNN, alerts |
 | 3. Cases and single agent | One agent working end to end, with human approval |
 | 4. Multi-agent team | Planner, specialists, defence agent, routing |
 | 5. AI evaluation | Measuring the agents, and real numbers for the resume |
@@ -90,9 +91,37 @@ The files go into PostgreSQL, split into four areas:
 
 ### Step 2: Score every transaction (phase 2)
 
-For each transaction we calculate features from the past only, such as how many accounts paid X recently and how quickly the money left. XGBoost turns them into a risk score. High scores become alerts.
+For each transaction we calculate features from the past only, such as how many accounts paid X recently and how quickly the money left. XGBoost turns them into a risk score, a graph neural network (GNN) adds a second opinion, and high scores become alerts.
 
 **Why not an LLM?** There are 5 million transactions. XGBoost can score them on a normal PC. An LLM would be far too slow and expensive.
+
+#### How XGBoost trains
+
+1. **Examples.** It gets 3,248,921 payments from days 1 to 6. Each has 55 numbers describing it, and the answer: laundering or not. Only 2,530 are laundering.
+2. **First tree.** A decision tree asks yes-or-no questions, such as "Paid by ACH?" or "Has this sender paid this receiver before?". Each ending adds to or subtracts from the risk score.
+3. **Fix the mistakes.** The next tree is trained on what the earlier trees got wrong. This is called **boosting**. Each tree corrects only 5% of the error, so no single tree dominates.
+4. **Know when to stop.** After each tree, the model is scored on day 7, which it did not train on. When 60 more trees bring no improvement, it stops. Ours kept **361 trees**.
+5. **Avoid memorising.** Each tree sees a random 80% of payments and 40% of features, and asks at most 8 questions in a row.
+
+The final score is the sum of all 361 trees. Because it is a sum, we can see how much each feature added, which is where the reasons on each alert come from.
+
+#### What the GNN adds
+
+XGBoost only knows the numbers we designed. The GNN looks at the last 20 payments of each account, and the last 10 of the accounts on the other side, and learns its own clues. It trained on the laptop's RTX 3050 using 1.9 GB of its memory. The best of four settings took about 11 minutes.
+
+#### How well it works
+
+On days 9 and 10, which the models had never seen:
+
+| Measure | Result | In plain words |
+|---|---|---|
+| Precision | 53.9% | About half of the alerts were really laundering |
+| Recall | 55.4% | It found just over half of the laundering |
+| Random picking | 0.1% | How often a random payment is laundering |
+
+**Where it works and fails:** it found 88% of laundering that belongs to a listed pattern, but only 4% of the rest.
+
+**Did the GNN help?** Yes, a little. PR-AUC rose from 0.545 to 0.568.
 
 ### Step 3: Group alerts into a case (phase 3)
 
@@ -226,6 +255,8 @@ These answers describe the design. Present them as results only after the parts 
 | How do you handle hallucinations? | Every claim must point to a record that a tool returned, and code recalculates the numbers. |
 | What if it crashes halfway? | State is saved after each step, so it resumes from the last one. |
 | How do you know the evaluation is fair? | The test set is locked, all systems see the same cases, and we report confidence intervals. |
+| Why combine XGBoost with a GNN? | XGBoost is stronger alone, but the GNN sees network shapes. Together they gained 0.023 PR-AUC on unseen days, with an interval of 0.016 to 0.030. |
+| How did you prevent data leakage? | Features stop one minute before each payment, and a test deletes the future and checks that nothing changes. I also found that transaction IDs leaked labels, and reissued them. |
 | Why not use accuracy? | Only 0.1% of transactions are laundering. Calling everything normal would score about 99.9% and catch nothing. |
 
 ## 9. Decisions still open
@@ -243,14 +274,17 @@ Accepted on 28 December 2026: postponing five features, business profiles, and t
 | Ablation | Removing one part to see how much it mattered |
 | Alert | A transaction with a high risk score |
 | Baseline | A simple method that a better one must beat |
+| Boosting | Building many small models, each fixing the errors of the ones before |
 | Case | A group of related alerts, investigated together |
 | Checkpoint | A saved state that a run can continue from |
 | Confidence interval | The range where the true score probably lies |
 | Data leakage | When a model gets a clue it would not have in real use |
 | Evidence ledger | The log of what each tool returned |
 | Fan-in | Many accounts sending money to one |
+| GNN | Graph neural network: a model that learns from connections, here between accounts |
 | Ground truth | The correct answers |
 | Grounding | Tying a statement to a source that can be checked |
-| Precision | Of the cases we escalated, how many were really laundering |
+| PR-AUC | One number for how well a model ranks rare cases first; higher is better |
+| Precision | Of the alerts or cases we raised, how many were really laundering |
 | Prompt injection | Hidden text that tries to give an AI new instructions |
-| Recall | Of the real laundering cases, how many we escalated |
+| Recall | Of the real laundering, how much we found |

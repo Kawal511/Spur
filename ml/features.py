@@ -4,6 +4,7 @@ Time is kept in whole minutes, the precision of the source. Every history window
 before the transaction, so payments in the same minute are never used: their order is unknown.
 """
 
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -69,29 +70,47 @@ def account_features(side: str, person: str) -> list[Feature]:
 
 
 FEATURES: list[Feature] = [
-    Feature("amount_usd_log", "t.log_usd / 10000.0", "Payment size (log scale) was {v:.1f}"),
+    Feature("amount_usd_log", "t.log_usd / 10000.0", "Payment of about USD {v:,.0f}"),
     Feature("amount_vs_usual", "t.log_usd / 10000.0 - s.avg_log_out / 10000.0",
-            "Payment size differed from the sender's usual by {v:+.1f} on a log scale"),
-    Feature("cross_currency", "t.cross_currency", "Currency changed during the payment ({v:.0f})"),
-    Feature("same_bank", "t.same_bank", "Both accounts at the same bank: {v:.0f}"),
-    Feature("same_owner", "t.same_owner", "Both accounts have the same owner: {v:.0f}"),
-    Feature("self_transfer", "t.self_transfer", "Paid into the same account: {v:.0f}"),
-    Feature("hour", "(t.minute // 60) % 24", "Made during hour {v:.0f} of the day"),
-    Feature("pair_before", "p.pair_before", "This sender paid this receiver {v:.0f} times before"),
+            "Payment was {v:,.1f} times the sender's usual size"),
+    Feature("cross_currency", "t.cross_currency", "The currency changed during the payment"),
+    Feature("same_bank", "t.same_bank", "Both accounts are at the same bank"),
+    Feature("same_owner", "t.same_owner", "Both accounts have the same owner"),
+    Feature("self_transfer", "t.self_transfer", "Money moved within a single account"),
+    Feature("hour", "(t.minute // 60) % 24", "Made between {v:02.0f}:00 and {v:02.0f}:59"),
+    Feature("pair_before", "p.pair_before",
+            "The sender had paid this receiver {v:.0f} times before"),
     Feature("hours_since_pair", "(t.minute - p.last_pair) / 60.0",
-            "This pair last made this payment {v:.1f} hours earlier"),
+            "The sender last paid this receiver {v:.1f} hours earlier"),
     Feature("reverse_before", "coalesce(b.pair_total, 0)",
             "The receiver had paid the sender {v:.0f} times before"),
     *account_features("s", "Sender"),
     *account_features("r", "Receiver"),
     *[
         Feature(f"is_{name.lower().replace(' ', '_')}", f"t.payment_format = '{name}'",
-                f"Paid by {name}: {{v:.0f}}", payment_type=True)
+                f"Paid by {name}", payment_type=True)
         for name in FORMATS
     ],
 ]  # fmt: skip
+YES_OR_NO = {"cross_currency", "same_bank", "same_owner", "self_transfer"}
+BY_NAME = {feature.name: feature for feature in FEATURES}
 NAMES = [feature.name for feature in FEATURES]
 NAMES_WITHOUT_PAYMENT_TYPE = [feature.name for feature in FEATURES if not feature.payment_type]
+
+
+def explain(name: str, value: float) -> str | None:
+    """Say what a feature value means, or None if it would not help an analyst.
+
+    A missing yes-or-no fact, such as "not paid by cheque", is not a useful reason.
+    """
+    if (name in YES_OR_NO or name.startswith("is_")) and value == 0:
+        return None
+    if name in ("amount_usd_log", "amount_vs_usual"):
+        value = math.exp(value) - (name == "amount_usd_log")
+    if name == "pair_before" and value == 0:
+        return "First payment from this sender to this receiver"
+    return BY_NAME[name].reason.format(v=value).replace(" 1 times", " 1 time")
+
 
 DAY = "RANGE BETWEEN 1440 PRECEDING AND 1 PRECEDING"
 PAST = "RANGE BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING"
@@ -219,3 +238,17 @@ def build(transactions: Path, accounts: Path, output: Path, work_dir: Path | Non
                 ORDER BY t.id
             ) TO '{output.as_posix()}' (FORMAT parquet, COMPRESSION zstd)"""  # noqa: S608
         )
+
+
+def main() -> None:
+    folder = Path("data/processed")
+    build(
+        folder / "transactions.parquet",
+        folder / "accounts.parquet",
+        folder / "features.parquet",
+        Path("data/tmp"),
+    )
+
+
+if __name__ == "__main__":
+    main()

@@ -98,3 +98,30 @@ Solved, 2026-12-28, phase 2
 **Fix:** Queries now run through a connection, and results are read in full before the next query. Scripts that print tables run with `PYTHONUTF8=1`.
 **Check:** All tests pass.
 **Learn:** Read the whole error message. In each case it said what to do instead.
+
+## E-010: The simple baseline had not finished learning
+Solved, 2026-12-28, phase 2
+
+**Symptom:** Logistic regression fell from about 0.31 to 0.23 on day 7 after small feature changes. A stable model should not move that much.
+**Cause:** It stopped after 16 steps, because the default rule for "good enough" was too loose for this data.
+**Fix:** A stricter stopping rule. It now scores 0.35 on day 7.
+**Check:** Compared four settings on day 7. The stricter rule gave 0.33 to 0.35 each time.
+**Learn:** A weak baseline makes your own model look better than it is. Check the baseline as carefully as the model.
+
+## E-011: An interval that did not contain its own score
+Solved, 2026-12-28, phase 2
+
+**Symptom:** "Payment type only" scored 0.0064, but its 95% interval was 0.004 to 0.005.
+**Cause:** The interval code ranked tied scores one by one, while the main score treats ties as one group.
+**Fix:** Both now treat ties the same way. The main scores did not change.
+**Check:** A new test uses many tied scores and requires the interval to contain the score.
+**Learn:** Check that numbers agree with each other. An impossible pair is a bug you can see without running anything.
+
+## E-012: Alert reasons that nobody could read
+Solved, 2026-12-28, phase 2
+
+**Symptom:** The first alerts said things like "Payment size (log scale) was 9.8" and "Paid by ACH: 1".
+**Cause:** Reasons were built directly from the numbers the model uses, and no test read them as a person would.
+**Fix:** `explain` in `ml/features.py` now writes "Payment of about USD 17,393" and "First payment from this sender to this receiver".
+**Check:** Tests on the wording, and a look at a random sample of saved alerts.
+**Learn:** Look at real output, not only at passing tests.

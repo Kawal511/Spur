@@ -27,6 +27,18 @@ def pr_auc(y: np.ndarray, score: np.ndarray) -> float:
     return float(average_precision_score(y, score))
 
 
+def weighted_pr_auc(ends: np.ndarray, hit: np.ndarray, weight: np.ndarray) -> float:
+    """PR-AUC for sorted, weighted rows. Tied scores count as one step, as in scikit-learn."""
+    true = np.cumsum(weight * hit)[ends]
+    total = np.cumsum(weight)[ends]
+    gained = np.diff(true, prepend=0.0)
+    return float((gained * true / np.maximum(total, 1)).sum() / max(true[-1], 1))
+
+
+def last_of_ties(sorted_score: np.ndarray) -> np.ndarray:
+    return np.r_[np.flatnonzero(np.diff(sorted_score)), len(sorted_score) - 1]
+
+
 def interval(
     y: np.ndarray, score: np.ndarray, threshold: float, groups: np.ndarray, repeats: int = 300
 ) -> dict[str, list[float]]:
@@ -38,17 +50,14 @@ def interval(
     _, group = np.unique(groups, return_inverse=True)
     order = np.argsort(-score, kind="stable")
     group, hit, flagged = group[order], y[order].astype(float), score[order] >= threshold
+    ends = last_of_ties(score[order])
     results = []
     for _ in range(repeats):
         weight = rng.poisson(1.0, group.max() + 1)[group].astype(float)
-        true = np.cumsum(weight * hit)
-        precision = true / np.maximum(np.cumsum(weight), 1)
-        total = max(true[-1], 1)
+        total = max((weight * hit).sum(), 1)
         found = (weight * hit * flagged).sum()
         p, r = found / max((weight * flagged).sum(), 1), found / total
-        results.append(
-            [(precision * weight * hit).sum() / total, p, r, 2 * p * r / max(p + r, 1e-9)]
-        )
+        results.append([weighted_pr_auc(ends, hit, weight), p, r, 2 * p * r / max(p + r, 1e-9)])
     low, high = np.percentile(results, [2.5, 97.5], axis=0)
     names = ("pr_auc", "precision", "recall", "f1")
     return {n: [float(a), float(b)] for n, a, b in zip(names, low, high, strict=True)}
@@ -61,14 +70,14 @@ def improvement(
     rng = np.random.default_rng(1)
     _, group = np.unique(groups, return_inverse=True)
     orders = [np.argsort(-score, kind="stable") for score in (new, old)]
+    ends = [last_of_ties(s[o]) for s, o in zip((new, old), orders, strict=True)]
     changes = []
     for _ in range(repeats):
         weight = rng.poisson(1.0, group.max() + 1)[group].astype(float)
-        values = []
-        for order in orders:
-            hit, w = y[order], weight[order]
-            true = np.cumsum(w * hit)
-            values.append((true / np.maximum(np.cumsum(w), 1) * w * hit).sum() / max(true[-1], 1))
+        values = [
+            weighted_pr_auc(end, y[order].astype(float), weight[order])
+            for end, order in zip(ends, orders, strict=True)
+        ]
         changes.append(values[0] - values[1])
     low, high = np.percentile(changes, [2.5, 97.5])
     return {"change": pr_auc(y, new) - pr_auc(y, old), "interval": [float(low), float(high)]}

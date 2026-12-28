@@ -170,9 +170,13 @@ def test_deleting_the_future_changes_nothing(
 
 def test_every_feature_has_a_readable_reason() -> None:
     assert len(set(features.NAMES)) == len(features.NAMES)
-    for feature in features.FEATURES:
-        text = feature.reason.format(v=3.0)
-        assert text != feature.reason and "{" not in text
+    for name in features.NAMES:
+        text = features.explain(name, 1.0)
+        assert text and "{" not in text
+    assert features.explain("amount_usd_log", math.log(5001)) == "Payment of about USD 5,000"
+    assert features.explain("is_cheque", 0) is None
+    assert features.explain("pair_before", 0) == "First payment from this sender to this receiver"
+    assert features.explain("pair_before", 1).endswith("1 time before")
 
 
 @pytest.mark.full_data

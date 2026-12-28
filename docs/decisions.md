@@ -281,7 +281,7 @@ Accepted, 2026-12-28, phase 2
 **Decision:** Days 1 to 6 train. Day 7 sets the number of trees, the settings and the hybrid weights. Day 8 chooses the model, the calibration and the alert threshold. Days 9 and 10 are used once, at the end.
 **Rule fixed before seeing results:** The hybrid is chosen only if its gain over XGBoost on day 8 has a 95% interval above zero.
 **Alert budget:** 500 a day, set on day 8. That is close to the roughly 500 laundering payments a day in days 7 and 8, and represents limited analyst time.
-**Implementation:** `ml/train.py` cannot load days 9 and 10. `ml/evaluate.py` runs the final test.
+**Implementation:** `ml/train.py` never loads the features or labels of days 9 and 10. `ml/evaluate.py` runs the final test.
 **Learn:** A test set is only honest the first time you look at it.
 
 ## D-026: Build a small GNN that only looks backwards
@@ -314,3 +314,44 @@ Accepted, 2026-12-28, phase 2
 **Permissions:** The app and agents can read alerts but cannot add or change them. Agents cannot read model results.
 **Implementation:** Migration `0002_alerts.py` and `ml/evaluate.py`.
 **Learn:** Do slow work before it is needed.
+
+## D-029: Choose the hybrid model
+Accepted, 2026-12-28, phase 2
+
+**Problem:** Pick the model that raises the alerts.
+**Decision:** XGBoost plus the GNN. On day 8 it improved PR-AUC by 0.018 over XGBoost, with an interval of 0.010 to 0.025, so it met the rule in D-025.
+**Result on days 9 and 10:** PR-AUC 0.568, precision 53.9%, recall 55.4%. All results are in [the report](reports/phase2_risk_model.md).
+**Settings tried, on day 7 only:** five for XGBoost, four for LightGBM and four for the GNN. Giving laundering 10 times more weight made both tree models worse.
+**What to be honest about:**
+- The gain is real but small, and the GNN alone is weaker than XGBoost.
+- LightGBM alone (0.560) came close to the hybrid (0.568). We did not test whether that gap is more than chance.
+- XGBoost plus LightGBM also gained 0.014 on the test, so part of the benefit comes from combining any two models.
+- Each model was trained with one random seed, so we do not know how much luck matters.
+
+**HI-Medium:** Not used. It was only for the case where these results were weak.
+**Learn:** Decide how you will choose before you see the results.
+
+## D-030: Accept that some laundering cannot be found here
+Accepted, 2026-12-28, phase 2
+
+**Problem:** The model finds 516 of 585 laundering payments (88%) that belong to a listed pattern, but only 14 of 371 (4%) that do not.
+**Decision:** Report both numbers, and do not tune the model further.
+**Why:** Days 9 and 10 have now been seen. Changing the model because of them would turn the test into practice.
+**Likely reason:** Payments outside a pattern may look like normal ones. This has not been checked.
+**Effect on later phases:** Agents only see alerts, so they cannot recover payments the model missed. Phase 5 must state this limit.
+**Learn:** An average can hide two very different groups. Always break a result down.
+
+## D-031: Run the final test again only to correct the report
+Accepted, 2026-12-28, phase 2
+
+**Problem:** After the final test, the interval code (E-011) and the alert wording (E-012) needed fixing, and both are produced by the same program.
+**Decision:** Run it again with the same saved models, weights and threshold.
+**Check:** The model version and every model's score, precision and recall were identical in both runs.
+**Learn:** If you must repeat a final test, freeze the model first and show that nothing else changed.
+
+## D-032: Publish on GitHub without data or models
+Accepted, 2026-12-28, phase 2
+
+**Decision:** Push to the public repository after each good step, with one-line commit messages. The dataset, labels, trained models and passwords are never uploaded. Commits use a private GitHub email address.
+**Also changed:** The automatic tests now use `actions/checkout@v7`. The older v4 depends on an old version of Node.
+**Learn:** Anything pushed to a public repository should be treated as public for good.

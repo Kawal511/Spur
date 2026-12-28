@@ -17,13 +17,13 @@ from psycopg.types.json import Jsonb
 from sklearn.metrics import precision_recall_curve
 
 from ml import data, metrics, models
-from ml.features import FEATURES, NAMES, NAMES_WITHOUT_PAYMENT_TYPE
+from ml.features import NAMES, NAMES_WITHOUT_PAYMENT_TYPE
+from ml.features import explain as describe
 from ml.train import FOLDER, SCHEMES, Scores, blend, gnn_scores, probability, scheme_groups
 from spur.db.connection import connect
 
 RESULTS = Path("docs/reports/phase2_results.json")
 SCHEME_NAMES = Path("data/restricted/schemes.parquet")
-REASONS = {feature.name: feature.reason for feature in FEATURES}
 
 
 def score_everything(x: np.ndarray, choice: dict) -> tuple[Scores, dict[str, float]]:
@@ -99,12 +99,14 @@ def explain(x: np.ndarray, network_agrees: np.ndarray | None) -> tuple[list[list
     parts = trees.predict(xgb.DMatrix(x, feature_names=NAMES), pred_contribs=True)[:, :-1]
     reasons = []
     for row, (values, effects) in enumerate(zip(x, parts, strict=True)):
-        chosen = [
-            {"feature": NAMES[i], "value": float(values[i]),
-             "text": REASONS[NAMES[i]].format(v=float(values[i]))}
-            for i in np.argsort(-effects)
-            if effects[i] > 0 and not np.isnan(values[i])
-        ][:3]  # fmt: skip
+        chosen: list[dict] = []
+        for i in np.argsort(-effects):
+            if effects[i] <= 0 or len(chosen) == 3:
+                break
+            value = float(values[i])
+            text = None if np.isnan(value) else describe(NAMES[i], value)
+            if text:
+                chosen.append({"feature": NAMES[i], "value": value, "text": text})
         if network_agrees is not None and network_agrees[row]:
             text = "The network model also ranks this payment as high risk"
             chosen.append({"feature": "network_model", "value": 1.0, "text": text})

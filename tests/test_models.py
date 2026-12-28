@@ -53,3 +53,11 @@ def test_rules_ignore_moves_within_one_account(sample: tuple[np.ndarray, np.ndar
     x = sample[0].copy()
     x[:, models.COLUMN["self_transfer"]] = 1
     assert not models.rules_score(x).any()
+
+
+def test_intervals_treat_ties_like_the_measured_value() -> None:
+    rng = np.random.default_rng(4)
+    score = rng.integers(0, 3, 5000).astype(float)
+    y = (rng.random(5000) < 0.02 + 0.1 * score).astype(int)
+    low, high = metrics.interval(y, score, 2.0, np.arange(5000))["pr_auc"]
+    assert low < metrics.pr_auc(y, score) < high
