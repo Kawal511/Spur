@@ -1,0 +1,201 @@
+# Spur: Backend Design and Seven-Phase Plan
+
+Status: approved on 28 December 2026. Phase 1 is built; phase 2 waits for its briefing.
+Reasoning for each choice is in [decisions.md](decisions.md) (D-numbers). Problems are in [error.md](error.md) (E-numbers).
+
+## 1. The seven phases
+
+The backend comes first, then evaluation, then the frontend.
+
+| Phase | Build | What you learn | Finished when |
+|---|---|---|---|
+| 1. Foundation and data | Repo, Docker Compose, Postgres, migrations, loader, synthetic profiles, label isolation | Data modelling, database roles, data validation | One command starts the stack, row counts match the source, and a test proves the app cannot read labels |
+| 2. Risk model | Past-only features, baselines, XGBoost, calibration, alerts | Leakage, imbalanced data, time splits | Metrics can be reproduced and the model is compared with the simple baselines |
+| 3. Cases and single agent | Case grouping, LLM client, tools, evidence ledger, verifier, one agent, human approval, API, login | Tool calling, structured output, LangGraph state, human-in-the-loop | One case runs from alert to decision through the API and survives a restart |
+| 4. Multi-agent team | Planner, specialists, defence agent, routing, ask-the-case, injection defence | Orchestration, parallel agents, prompt security | The team runs on the same cases as phase 3 with the same tools |
+| 5. Agent evaluation | Case sets, graders, comparisons, ablations, statistics | Agent evals (section 5) | Stored results compare all systems, with confidence intervals |
+| 6. Frontend | Queue, case page, review panel, evaluation page, audit trail | Accessible product design | An analyst can finish a case using only the keyboard |
+| 7. Final testing and release | End-to-end, security, failure and load tests, README, demo | Release engineering | A new user can run the demo by following the README |
+
+**How every phase runs:**
+1. **Brief:** you are told what is about to be built, and why.
+2. **Your input:** you add, change or remove things. The agreed changes go into this plan and decisions.md.
+3. **Build:** starts only after you say so.
+4. **Close:** passing tests, updates to both logs, and a short report to you.
+
+**Included:** F1 case grouping, F2 routing, F5 ask the case, F6 watchlist, F8 injection defence, F11 evaluation.
+**Proposed for after phase 7:** F3 case memory, F4 analyst feedback, F7 what-if, F9 fairness, F10 live replay. See D-009.
+
+## 2. How the backend fits together
+
+```mermaid
+flowchart LR
+    CSV[Raw CSVs] --> ETL[Loader and validation]
+    ETL --> PG[(PostgreSQL)]
+    ETL --> PQ[Parquet]
+    PQ --> FEAT[Features in DuckDB]
+    FEAT --> MODEL[XGBoost scorer]
+    MODEL --> ALERT[Alerts]
+    ALERT --> CASE[Case builder]
+    CASE --> PG
+    API[FastAPI] --> PG
+    API --> JOBS[Job queue table]
+    JOBS --> WORKER[Agent worker]
+    WORKER --> GRAPH[LangGraph]
+    GRAPH --> TOOLS[Read-only tools]
+    TOOLS --> PG
+    GRAPH --> LLM[LLM client]
+```
+
+| Process | Job | Database role | Can read labels |
+|---|---|---|---|
+| API | Requests, login, analyst decisions | `spur_app` | No |
+| Worker | Runs the agents | `spur_app` for state, `spur_agent` for tools | No |
+| Pipeline | Training, evaluation | `spur_pipeline` | Yes |
+| Loader and setup | Creating tables, loading files | `spur_owner` | Yes |
+| Synthetic generator | Profiles, notes, watchlist | `spur_synth` | No |
+
+The raw data folder contains labels, so it is never mounted into the API or worker containers.
+
+### Where the data lives (D-018)
+
+| Place | Holds |
+|---|---|
+| PostgreSQL in Docker, on this PC | All transactions and accounts, cases, agent state, results, locked labels |
+| Parquet files read by DuckDB | A copy of the transactions for feature building and training |
+
+### Database
+
+| Schema | Tables |
+|---|---|
+| `core` | `data_loads`, `banks`, `entities`, `accounts`, `transactions`, `entity_profiles`, `payment_notes`, `watchlist` (last three synthetic) |
+| `ops` | `alerts`, `cases`, `case_alerts`, `case_accounts`, `jobs`, `agent_runs`, `tool_calls`, `findings`, `reports`, `decisions`, `audit_events`, `users`, `sessions`, `model_versions` |
+| `eval` | `case_sets`, `runs`, `results`, `human_labels` |
+| `ground_truth` | `laundering_transactions`, `schemes`, `scheme_transactions`, `watchlist_matches` |
+
+- An account is identified by **normalised bank ID plus account number** (D-004).
+- `audit_events` is insert-only for the app role.
+- `tool_calls` is the evidence ledger: which tool ran, its inputs, and the record IDs it returned.
+
+### API
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /auth/login`, `POST /auth/logout` | Session cookie |
+| `GET /cases` | Queue with filters, sorting and paging |
+| `GET /cases/{id}` | Summary, status and missing parts |
+| `GET /cases/{id}/graph`, `/transactions`, `/findings`, `/audit` | Case page data |
+| `POST /cases/{id}/investigate` | Queue a run and return at once |
+| `GET /cases/{id}/events` | Live progress through server-sent events |
+| `POST /cases/{id}/decision` | Approve, edit or reject, with a reason |
+| `POST /cases/{id}/questions` | Ask the case |
+| `GET /evaluation/runs` | Stored results only |
+
+The backend is shaped for a usable frontend from the start:
+- Every agent step has a plain-language status, so the UI never shows only a spinner.
+- Errors say what happened and what the user can do next.
+- Partial results are marked as partial, with the missing parts named.
+- Risk is sent as a number, a word and reasons, so the UI never relies on colour alone.
+
+## 3. Agent design
+
+```mermaid
+flowchart TD
+    R{Router: rules} -->|simple| T[Triage agent]
+    R -->|complex| P[Planner]
+    P --> S[Specialists in parallel]
+    S --> D[Defence agent]
+    D --> V[Verifier]
+    T --> V
+    T -->|needs more| P
+    V -->|gaps, once| P
+    V --> W[Report writer]
+    W --> H[Pause for analyst]
+    H --> A[Decision and audit event]
+```
+
+| Step | LLM calls (design target) | Why |
+|---|---|---|
+| Router, watchlist match, pattern detection, number checks | 0 | Code can compute these exactly |
+| Triage agent | up to 5 | Whole investigation in one loop |
+| Planner | 1 | Picks specialists |
+| Specialists | up to 2 each | One to choose tools, one to interpret |
+| Defence, verifier, report | 1 each | Judgement and writing |
+
+**Verifier order:** the evidence ID exists, then it is in this case's ledger, then code recomputes the numbers, and only then an LLM checks that the claim follows. A failed claim is removed from the report and stored with the reason.
+
+**Resume safety:** LangGraph re-runs a paused node from its start. The approval node therefore does nothing except pause; saving the decision is a separate node with a unique key, so a repeat cannot record it twice.
+
+**Limits per case:** maximum steps, tool calls and tokens, and one planner retry. Reaching a limit gives a partial report, not a crash.
+
+## 4. Data split
+
+HI-Small, 1 to 10 September only. Counts were measured from the file.
+
+| Set | Days | Transactions | Laundering |
+|---|---|---|---|
+| Train | 1 to 6 | 3,248,921 (64%) | 2,530 |
+| Validation | 7 to 8 | 965,524 (19%) | 1,036 |
+| Test | 9 to 10 | 862,792 (17%) | 956 |
+| Excluded tail | 11 to 18 | 1,108 | 655 |
+
+Laundering schemes that cross a boundary are tagged, and results are reported with and without them.
+
+## 5. Phase 5: agent evaluation
+
+### Techniques, from cheapest to most expensive
+
+| Technique | Question it answers | How |
+|---|---|---|
+| Code graders | Is the output objectively right? | Compare the decision with the label; check citations and numbers |
+| Component evals | Which part is weak? | Test router, tools, pattern detection and verifier separately |
+| Trajectory evals | Did it work sensibly? | Check tools chosen, wasted calls, repeated calls, limits reached |
+| Seeded-error test | Does the verifier catch mistakes? | Insert known false claims and count how many are caught |
+| LLM judge | Is the report clear, and does the reasoning follow? | A scored rubric, used only where code cannot decide |
+| Judge calibration | Can the judge be trusted? | You label about 40 reports; measure agreement with Cohen's kappa |
+| Ablation | Does each agent earn its cost? | Remove the defence agent or verifier and compare |
+| Stability | Is it consistent? | Run a subset three times and measure agreement |
+| Security eval | Can payment notes hijack it? | At least 50 injection cases, with and without defences |
+| Error analysis | Why does it fail? | Read failures, name the causes, count them |
+
+### Systems compared
+ML only, single agent, full team, team without defence, team without verifier, routed system. All use the same cases, model and tools.
+
+### Statistics
+- Bootstrap 95% confidence intervals on every headline number.
+- McNemar's test for paired decisions, because every system sees the same cases.
+- About 20 development cases for tuning prompts, and a locked test set that is run only for final results.
+
+### Resume numbers
+These stay **unknown** until phase 5 produces them.
+
+| Number | Value |
+|---|---|
+| Recall and precision on "escalate", with interval | unknown |
+| False alarms removed compared with ML only | unknown |
+| Unsupported claims before and after the verifier | unknown |
+| Injection success rate without and with defences | unknown |
+| Token cost saved by routing | unknown |
+| Judge and human agreement (kappa) | unknown |
+
+If the single agent beats the team, that is what gets reported.
+
+## 6. Open questions
+
+**Q1. Which LLM runs the evaluation?** This affects how big the evaluation can be.
+Groq's published table lists 100 requests and 200,000 tokens per day for each of its main text models. If a full-team case uses about 30,000 tokens (an estimate), that is roughly 6 cases a day, so one system on 200 cases takes about a month.
+
+| Option | Good | Bad |
+|---|---|---|
+| A. Free APIs only, about 60 test cases | No cost, follows the spec | Weeks of waiting, wide intervals of about plus or minus 10 points |
+| B. Open model on Colab or this PC | No daily token quota, repeatable | Weaker model, Colab sessions end |
+| C. Small paid budget for phase 5 only | Fast, 200 cases, stronger model | Costs money and changes the free-only rule |
+
+Recommendation: free APIs for phases 3 and 4, then decide between B and C after measuring real token use in phase 3.
+
+Q2 (postponed features) and Q3 (business profiles) were accepted on 28 December 2026.
+
+## 7. Machine and versions
+
+Checked on 28 December 2026: Docker 28.5.1, Node 22.20, uv 0.10.7, 15.7 GB RAM, RTX 3050 with 4 GB, 353 GB free on D:.
+Latest releases seen: LangGraph 1.3.6, its Postgres checkpointer 3.3.0, FastAPI 0.169.1, Pydantic 2.14.4, SQLAlchemy 2.1.10, DuckDB 2.0.1, XGBoost 3.5.0. Exact versions are pinned in phase 1 after they install and pass tests together.

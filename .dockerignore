@@ -1,0 +1,5 @@
+*
+!backend/spur
+!pyproject.toml
+!uv.lock
+**/__pycache__

@@ -1,0 +1,100 @@
+# Errors
+
+Problems met while building Spur, what caused them and how they were solved. Newest entries go at the bottom.
+
+**Status:** `Solved`, `Worked around` (avoided, cause not fixed), `Open`.
+If the cause was not proven, the entry says so.
+
+### Template
+```text
+## E-000: Title
+Status, date, phase
+Symptom: what we saw, with the exact message
+Cause: why it happened, and how we know
+Fix: what changed
+Check: how we know it is fixed
+Learn: how to spot or avoid it next time
+```
+
+---
+
+## E-001: The Kaggle page returned 404 to an automated reader
+Worked around, 2026-12-28, planning
+
+**Symptom:** Reading the dataset page with a scraping tool returned `404 Not Found`, although the page exists.
+**Cause:** Not proven. The site probably refuses or hides pages from automated readers.
+**Fix:** Used a structured Kaggle data source that lists files, columns and sizes.
+**Check:** It returned all 18 files, and the sizes later matched the downloads exactly.
+**Learn:** A 404 does not always mean that something is missing.
+
+## E-002: The patterns files did not download in the browser
+Worked around, 2026-12-28, planning
+
+**Symptom:** The CSV files downloaded, but the two patterns files were not in Downloads.
+**Cause:** Unknown. The browser problem was not investigated.
+**Fix:** Downloaded them with `curl` from Kaggle's direct file address.
+**Check:** Sizes match Kaggle (323,844 and 2,279,574 bytes). All 3,209 rows in the Small file match laundering rows in the transactions.
+**Learn:** Check downloads by size and content, not just by the file being there.
+
+## E-003: A working download link looked broken
+Solved, 2026-12-28, planning
+
+**Symptom:** Testing the patterns link with `curl -I` gave `404 Not Found`.
+**Cause:** `curl -I` sends a HEAD request, which asks for headers only. This address returned 404 to HEAD but answered a normal GET.
+**Fix:** Tested again with a GET request for the first 300 bytes.
+**Check:** It returned `206 Partial Content` and the start of the file. A file we already had was tested as a control and also worked.
+**Learn:** When a test fails, check that the test itself is valid. A known-good control helps.
+
+## E-004: Bank codes do not match between the two files
+Solved, 2026-12-28, phase 1
+
+**Symptom:** Joining transactions to accounts on bank and account number matched **0** of 515,088 pairs. There was no error message.
+**Cause:** Transactions write bank codes with leading zeros (`010`). The accounts file does not (`10`).
+**Fix:** Strip leading zeros from both sides (D-004).
+**Check:** The same test after stripping matches all 515,088 pairs. The loader now refuses to load if any transaction has no account, and a test covers it.
+**Learn:** Treat codes as text, normalise them once at the start, and count matches after every join.
+
+## E-005: Docker is installed but not running
+Solved, 2026-12-28, phase 1
+
+**Symptom:** `open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified.`
+**Cause:** The Docker command exists, but its engine could not be reached. Most likely Docker Desktop is not open.
+**Fix:** The engine was started. Docker Desktop must be open whenever we work on the project.
+**Check:** `docker info` now shows engine 28.5.1 with about 8 GB of memory available.
+**Learn:** Docker has two parts: the command you type, and the engine that does the work.
+
+## E-006: Loading the data a second time failed
+Solved, 2026-12-28, phase 1
+
+**Symptom:** `duplicate key value violates unique constraint "schemes_pkey"`. The first load worked, and every later one failed. 39 tests could not start.
+**Cause:** The loader cleared a few tables with `TRUNCATE ... CASCADE` and relied on CASCADE to clear the rest. CASCADE only follows foreign keys, and `schemes` has none pointing to the cleared tables, so its old rows stayed.
+**Fix:** The loader now names every table it fills (`store` in `data_tools/load.py`).
+**Check:** A new test forces a reload and counts the rows. All tests pass.
+**Learn:** Run a data job twice. "Works the first time" and "safe to repeat" are different things.
+
+## E-007: Every database connection took two seconds
+Solved, 2026-12-28, phase 1
+
+**Symptom:** All tests passed, but the suite took 228 seconds.
+**Cause:** The address was `localhost`, and Docker publishes the database only on the IPv4 address `127.0.0.1`. Most likely each connection tried the IPv6 version of `localhost` first and waited for it to fail. Measured: 2.17 seconds with `localhost`, 0.07 with `127.0.0.1`.
+**Fix:** Use `127.0.0.1` in the settings and `.env`.
+**Check:** The suite now takes 37 seconds, with the same 76 tests passing.
+**Learn:** Measure before fixing. One small comparison identified the cause.
+
+## E-008: Transaction IDs gave away the answer
+Solved, 2026-12-28, phase 2
+
+**Symptom:** A baseline that gives every ACH payment the same score was terrible overall, yet 50% of its "top 500" were laundering. With tied scores, the top 500 are just the first 500 in the file.
+**Cause:** The source file lists much of each day's laundering first. From day 2 onwards, between 26% and 50% of a day's laundering is in the first 1% of that day's rows. Our transaction IDs were the row numbers, so a low number was a hint. The risk model never used the ID, but the AI agents would have seen it.
+**Fix:** IDs are now issued in time order and shuffled within each minute (D-023). Original row numbers are kept only in the restricted folder. Tied scores are now broken at random when measuring.
+**Check:** A new test measures the share of laundering in the first 1% of each day's IDs and requires it to be under 2%. Another uses a small dataset with laundering listed first.
+**Learn:** Order is information. When a result looks strange, find out why before moving on, even if it looks good.
+
+## E-009: Small surprises from new library versions
+Solved, 2026-12-28, phase 2
+
+**Symptom:** Several tests and scripts stopped with errors such as `Relations no longer have fetchone()` and `connection has an unfinished result`. Printing a table also failed with `UnicodeEncodeError`.
+**Cause:** DuckDB 2.0 changed how results are read, and older habits no longer work. The printing problem came from the Windows console, which was not using UTF-8.
+**Fix:** Queries now run through a connection, and results are read in full before the next query. Scripts that print tables run with `PYTHONUTF8=1`.
+**Check:** All tests pass.
+**Learn:** Read the whole error message. In each case it said what to do instead.

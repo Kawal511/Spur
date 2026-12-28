@@ -1,0 +1,52 @@
+name: spur
+
+services:
+  db:
+    image: postgres:17.7-bookworm
+    command: postgres -c shared_buffers=512MB -c maintenance_work_mem=512MB -c max_wal_size=4GB
+    environment:
+      POSTGRES_USER: spur_owner
+      POSTGRES_PASSWORD: ${SPUR_OWNER_PASSWORD:?run the init_env step in README.md first}
+      POSTGRES_DB: ${SPUR_DB_NAME}
+    ports: ["127.0.0.1:${SPUR_DB_PORT}:5432"]
+    volumes: ["db_data:/var/lib/postgresql/data"]
+    shm_size: 1gb
+    mem_limit: 3gb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U spur_owner -d ${SPUR_DB_NAME}"]
+      interval: 3s
+      retries: 20
+
+  setup:
+    build: .
+    command: python -m spur.db.setup
+    environment:
+      SPUR_DB_HOST: db
+      SPUR_DB_PORT: 5432
+      SPUR_DB_NAME: ${SPUR_DB_NAME}
+      SPUR_OWNER_PASSWORD: ${SPUR_OWNER_PASSWORD}
+      SPUR_APP_PASSWORD: ${SPUR_APP_PASSWORD}
+      SPUR_AGENT_PASSWORD: ${SPUR_AGENT_PASSWORD}
+      SPUR_PIPELINE_PASSWORD: ${SPUR_PIPELINE_PASSWORD}
+      SPUR_SYNTH_PASSWORD: ${SPUR_SYNTH_PASSWORD}
+    depends_on:
+      db: {condition: service_healthy}
+
+  api:
+    build: .
+    environment:
+      SPUR_DB_HOST: db
+      SPUR_DB_PORT: 5432
+      SPUR_DB_NAME: ${SPUR_DB_NAME}
+      SPUR_APP_PASSWORD: ${SPUR_APP_PASSWORD}
+    ports: ["127.0.0.1:8000:8000"]
+    mem_limit: 512mb
+    depends_on:
+      setup: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  db_data:

@@ -1,0 +1,316 @@
+# Decisions
+
+Every meaningful choice in Spur, why it was made, and how it is implemented. Newest entries go at the bottom.
+
+**Status:** `Accepted` (agreed or already done), `Proposed` (waiting for approval), `Replaced` (kept for history, with a link to the new one).
+**Implementation** is filled in when the code exists, with file paths.
+
+### Template
+```text
+## D-000: Title
+Status, date, phase
+Problem: what had to be decided
+Decision: what we chose
+Why: the reasoning
+Alternatives: what we rejected and why
+Implementation: files and how it works
+Learn: the general idea to remember
+```
+
+---
+
+## D-001: Use IBM AMLworld HI-Small, with HI-Medium as an option
+Accepted, 2026-12-28, planning
+
+**Problem:** Real bank data is not available, and public AML datasets differ in quality.
+**Decision:** Build and test on HI-Small. Train a final model on HI-Medium only if it gives better results.
+**Why:** It has labels, a full money-flow network and separate pattern files. Small fits easily on this PC. Medium has about 7 times more laundering examples (35K against 5.1K).
+**Alternatives:**
+- HI-Large: a 17 GB file, too big to train on in full with free Colab.
+- SAML-D: more typologies, but a non-commercial licence. Possible second test later.
+- AMLNet: one analysis found that ranking accounts by largest payment alone gives 0.93 ROC-AUC, so it rewards a shortcut.
+- AML-view: the best match in theory, but unreleased and without a licence.
+
+**Implementation:** Raw files in `data/raw`, treated as read-only.
+**Learn:** Check whether a trivial rule can solve a dataset before trusting any score on it.
+
+## D-002: Exclude transactions after 10 September
+Accepted, 2026-12-28, phases 1 and 2
+
+**Problem:** After 10 September there are 1,108 rows, and 59% are laundering, against about 0.1% overall.
+**Decision:** Leave them out of the main results and report their effect separately.
+**Why:** Normal activity stops on the 10th while laundering schemes run to completion. A model could score well by learning the date.
+**Cost:** We lose 655 of 5,177 laundering rows, and some schemes lose their final steps.
+**Implementation:** Built. The loader sets `in_main_period` on every transaction (`data_tools/load.py`), and 1,108 rows are false. Phase 2 will filter on it. 109 of the 370 schemes continue past the cut-off.
+**Learn:** This is data leakage: the model gets a clue that would not exist in real use.
+
+## D-003: Split by time: days 1 to 6, 7 to 8, 9 to 10
+Accepted, 2026-12-28, phase 2
+
+**Problem:** The model must be tested on data it could not have seen.
+**Decision:** Train on days 1 to 6, validate on 7 to 8, test on 9 to 10 (64%, 19% and 17% of rows).
+**Why:** In real use a model predicts the future from the past. Whole days keep the split simple and close to the 60-20-20 used by the dataset's authors.
+**Alternatives:** A random split would put parts of one laundering scheme in both training and test.
+**Limits:** Days differ in volume, and accounts have little history on day 1. Schemes that cross a boundary are tagged and reported separately.
+**Implementation:** Not built yet.
+**Learn:** Choose the split to copy how the system will really be used.
+
+## D-004: Identify an account by normalised bank ID plus account number
+Accepted, 2026-12-28, phase 1
+
+**Problem:** The transactions file writes bank codes with leading zeros (`010`), and the accounts file does not (`10`). Also, 8 account numbers appear at two different banks.
+**Decision:** Strip leading zeros from bank codes and use bank plus account number as the key.
+**Why:** Measured on all 515,088 bank and account pairs in the transactions: joining the raw values matches **0**, and joining normalised values matches **all of them**. Account number alone would merge different accounts.
+**Implementation:** Built. `build_tables` in `data_tools/load.py` turns bank codes into whole numbers, which removes the zeros. `validate` stops the load if any transaction has no account.
+**Learn:** A join on mismatched keys does not raise an error. It silently returns nothing, so always count matches.
+
+## D-005: Use business profiles instead of occupation and income
+Accepted, 2026-12-28, phase 1
+
+**Problem:** The spec plans profiles with occupation and income band.
+**Decision:** Generate business type, sector, turnover band, account age and segment.
+**Why:** Of 166,207 account owners, only 134 are individuals. The rest are almost all corporations, partnerships and sole proprietorships. The "customer profile" agent will ask whether activity fits the business.
+**Rule:** Profiles are generated without reading labels, from a fixed seed, and marked synthetic.
+**Implementation:** Built, with the details in D-021. See `data_tools/synthetic.py`.
+**Learn:** Look at the data before designing around it.
+
+## D-006: Keep labels where the application cannot reach them
+Accepted, 2026-12-28, phase 1
+
+**Problem:** If an agent can see the answer, every evaluation result is worthless.
+**Decision:** Store labels in a separate `ground_truth` schema that the app and agent roles cannot read. Do not mount `data/raw` into the app containers, because the raw files contain labels too.
+**Why:** A database permission cannot be bypassed by a prompt or forgotten by a developer. An instruction such as "do not look" can.
+**Implementation:** Built. Permissions are in migration `0001_data_foundation.py`. Tests log in as the app, agent and generator roles and expect "permission denied" on all four label tables. The API container receives only the app password and no data folder.
+**Learn:** Enforce important rules in the system, not in the prompt.
+
+## D-007: Seven phases, with the backend and evaluation before the frontend
+Accepted, 2026-12-28, planning
+
+**Problem:** The spec has eleven phases. You asked for seven, with one for the frontend, one for final testing and one for agent evaluation, and the backend first.
+**Decision:** Data, model, single agent, multi-agent, evaluation, frontend, final testing.
+**Why:** Evaluation may show that some agents are not worth keeping. Doing it before the frontend avoids building screens for parts that get removed, and gives the evaluation page real results to show.
+**Risk:** Interface needs could appear late. To reduce this, the API is designed around the screens from phase 3.
+**Implementation:** [plan.md](plan.md).
+**Learn:** Order work so the riskiest assumptions are tested early.
+
+## D-008: Build one agent before the team
+Accepted, 2026-12-28, phases 3 and 4
+
+**Problem:** Multi-agent systems cost more and fail in more ways.
+**Decision:** Build a complete single-agent system first, then add the team using the same tools and verifier.
+**Why:** The single agent is the baseline. Without it, we could not say whether the team helps.
+**Implementation:** Not built yet.
+**Learn:** A result means little without a fair comparison.
+
+## D-009: Move five features after phase 7
+Accepted, 2026-12-28, planning
+
+**Problem:** Seven phases cannot hold every feature and stay high quality.
+**Decision:** Move case memory (F3), analyst feedback (F4), what-if (F7), fairness (F9) and live replay (F10) to later. Keep the watchlist (F6), because one of the agents depends on it.
+**Why:** The spec already leaves these five out of its version 1. They add breadth, but not the core evidence that the agents work.
+**Implementation:** None needed now.
+**Learn:** A smaller system that is measured properly is stronger than a large one that is not.
+
+## D-010: Let code do the arithmetic and the LLM do the judgement
+Accepted, 2026-12-28, phases 3 and 4
+
+**Problem:** LLMs make mistakes with numbers and can invent facts.
+**Decision:** Totals, ratios, pattern detection, name matching and routing use code. LLMs plan, interpret and write.
+**Why:** Code gives the same exact answer each time, costs no tokens and can be unit tested.
+**Implementation:** Not built yet.
+**Learn:** Use an LLM only where a normal function cannot do the job.
+
+## D-011: Every claim needs evidence that a tool really returned
+Accepted, 2026-12-28, phase 3
+
+**Problem:** An agent can cite a real transaction that it never looked at, or misread one.
+**Decision:** Log each tool call and the record IDs it returned. A claim passes only if its IDs exist, are in that log, and its numbers match when recomputed.
+**Why:** Checking that an ID exists is not enough. The log proves the agent saw the record in this case.
+**Implementation:** `tool_calls` table and verifier, phase 3.
+**Learn:** This is called grounding: tying each statement to a source that can be checked.
+
+## D-012: One internal LLM client with a mock, a cache and rate limiting
+Accepted, 2026-12-28, phase 3
+
+**Problem:** Free quotas are small. Groq's published table lists 100 requests and 200,000 tokens a day per main text model. Gemini shows its text-model limits only inside an account.
+**Decision:** All LLM calls go through one client that handles providers, retries, caching, logging and a mock for tests.
+**Why:** Tests must not use quota, and repeated evaluation runs should reuse saved answers. Switching provider becomes a setting.
+**Caution:** The cache must be off when measuring stability, or repeated runs would agree falsely.
+**Implementation:** Not built yet.
+**Learn:** Put unreliable outside services behind one interface that you control.
+
+## D-013: Use a Postgres table as the job queue
+Accepted, 2026-12-28, phase 3
+
+**Problem:** An investigation takes too long to run inside a web request.
+**Decision:** The API adds a row to `jobs`, and a separate worker claims it with `SELECT ... FOR UPDATE SKIP LOCKED`.
+**Why:** We already run Postgres, and jobs survive a restart. The lock stops two workers taking the same job.
+**Alternatives:** Redis with Celery is common, but adds another service that this workload does not need.
+**Implementation:** Not built yet.
+**Learn:** Add infrastructure when a need is shown, not in advance.
+
+## D-014: Use server-side sessions in secure cookies for login
+Accepted, 2026-12-28, phase 3
+
+**Problem:** Analysts, managers and admins need different permissions.
+**Decision:** Store sessions in the database and send an HTTP-only cookie.
+**Why:** A session can be cancelled at once, page scripts cannot read the cookie, and browsers send it automatically with live progress streams.
+**Alternatives:** JWTs avoid a database lookup, but are harder to cancel before they expire.
+**Cost:** Cookies need protection against cross-site request forgery, so we will add it.
+**Implementation:** Not built yet.
+**Learn:** Security choices are trade-offs. Write down what you gave up.
+
+## D-015: Compare the model with very simple baselines
+Accepted, 2026-12-28, phase 2
+
+**Problem:** 87% of laundering rows use ACH and none use Wire, which is a quirk of the simulator.
+**Decision:** Compare the model with volume-only, payment-type-only, simple rules and logistic regression.
+**Why:** If a one-column rule scores nearly as well, the model has learned a shortcut and not laundering behaviour.
+**Metrics:** Precision, recall, F1, PR-AUC and precision at top K. Not accuracy: calling everything normal would be about 99.9% accurate.
+**Implementation:** Not built yet.
+**Learn:** With rare events, accuracy hides failure.
+
+## D-016: Use Neon for PostgreSQL, and drop Docker
+Replaced by D-018, 2026-12-28, phase 1
+
+**Problem:** The plan used Docker to run PostgreSQL. You asked for a different setup and chose Neon.
+**Decision:** Use Neon, a hosted PostgreSQL service. Run the API and worker directly on this PC.
+**Why:** It is real PostgreSQL, so permissions, the job queue and LangGraph's saved state still work. There is nothing heavy to run on the laptop, and a deployed demo can use the same database.
+**Alternatives:** PostgreSQL installed on Windows has no size limit and works offline. DuckDB with SQLite needs no server, but has no user permissions for the label lock.
+**Limits of the free plan (Neon docs, December 2026):** 1 GB storage per project, 5 GB network transfer and 100 compute-hours a month. It sleeps after 5 idle minutes, so the first query after a pause is slower. It needs internet.
+**Security trap:** Roles created in the Neon console or API join `neon_superuser`, which can read all data, including labels. The app and agent roles must be created with SQL, which gives them only the permissions we grant.
+**Connections:** Pooled address for the API. Direct address for migrations and bulk loading.
+**Implementation:** Not built yet. The owner address is in `.env`, which is never committed.
+**Learn:** A managed service removes setup work but adds limits and default permissions. Read both before designing.
+
+## D-017: Keep all transactions on this PC, and only case data in Neon
+Replaced by D-018, 2026-12-28, never used
+
+**Problem:** All 5 million transactions with indexes would need about 0.9 GB (an estimate), leaving almost nothing of the 1 GB for cases, reports and agent state.
+**Decision:** Keep the full set as Parquet files read by DuckDB. Load into Neon only the transactions around the cases being investigated.
+**Why:** Training needs every row, but an analyst or agent only looks at a case and its neighbours. It also saves network transfer.
+**Risk:** An agent could mistake missing data for no activity. Tools must say "not loaded" when they reach the edge.
+**Alternatives:** Neon's paid Launch plan charges by use ($0.35 per GB-month of storage, $0.106 per compute-hour) and has no 1 GB limit.
+**Implementation:** Not built yet.
+**Learn:** Put data where the work happens: analysis in an analytics engine, application records in a transactional database.
+
+## D-018: Use PostgreSQL in Docker on this PC
+Accepted, 2026-12-28, phase 1
+
+**Problem:** Neon's free plan does not fit this dataset well (D-016, D-017).
+**Decision:** Run PostgreSQL, the API and the worker with Docker Compose.
+**Why:** There is no 1 GB limit, so all 5 million transactions fit and agents can follow money anywhere without reaching missing data. It works offline, costs nothing, starts with one command, and we control every database role, which keeps the label lock simple.
+**Alternatives:** Neon free (too small), Neon paid (costs money), PostgreSQL installed directly on Windows (lighter, but harder for others to reproduce).
+**Cost:** Docker Desktop must be running and uses memory. This PC has 15.7 GB, so the containers will get memory limits.
+**Later:** Neon remains an option in phase 7 for an online demo with a small data subset.
+**Implementation:** Built in `compose.yaml`. The loaded database is 1.17 GB, which confirms it would not have fitted in Neon's free plan.
+**Learn:** Changing your mind is cheap before the code exists. Check limits against your real data size first.
+
+## D-019: Write tables in plain SQL, managed by Alembic
+Accepted, 2026-12-28, phase 1
+
+**Problem:** Tables must be created the same way on every machine, and changes must be tracked.
+**Decision:** Alembic applies numbered migration files, and each file contains plain SQL.
+**Why:** Roles, permissions and custom types are PostgreSQL features that SQL states clearly. It also shows exactly what is created.
+**Alternatives:** Describing tables as Python classes (an ORM) is convenient for simple apps, but hides the permissions this project depends on.
+**Also decided:** Tables are created in the phase that first uses them, so phase 1 has only source, synthetic and label tables.
+**Implementation:** `backend/spur/db/setup.py` creates the roles and then runs the migrations. Docker Compose runs it at every start, and repeating it is safe.
+**Learn:** A migration is version control for a database.
+
+## D-020: Check everything in DuckDB first, then replace the data in one step
+Accepted, 2026-12-28, phase 1
+
+**Problem:** A bad file or a crash could leave the database half loaded.
+**Decision:** Clean and check all rows in DuckDB. Only if every check passes, replace the PostgreSQL tables inside a single transaction.
+**Why:** If anything fails, PostgreSQL keeps the old data. Indexes are removed before the copy and rebuilt afterwards, which is a common way to speed up large loads.
+**Also:** Each file's SHA-256 fingerprint is stored, so an unchanged file is not loaded twice and we always know which data produced a result.
+**Implementation:** `data_tools/load.py`. 5,078,345 rows load in about 60 seconds.
+**Learn:** All-or-nothing changes are called atomic. They remove a whole class of half-finished states.
+
+## D-021: Make the synthetic data unable to see the labels
+Accepted, 2026-12-28, phase 1
+
+**Problem:** If profiles or notes were linked to laundering in any way, the agents could learn the answer from our own generator.
+**Decision:** The generator logs in as `spur_synth`, which has no permission to read labels. Every choice comes from a hash of a fixed seed and the record ID.
+**Why:** The database enforces the rule. A test also swaps all the labels and confirms that the output stays identical.
+**Details:**
+- Business size follows how many payments an owner made on days 1 to 6, with 20% chosen at random. Amounts are not used, because they are in 15 currencies.
+- About 60% of payments have a note, except reinvestments, which have none.
+- The watchlist has 290 fictional people: 50 planted variations of customers' names and 240 decoys.
+
+**Limits:** Sector is random, so it carries no real signal about laundering. The customer profile agent may therefore add little, and phase 5 must report that honestly. Fictional names could match a real person by chance.
+**Implementation:** `data_tools/synthetic.py` and `data_tools/vocabulary.py`. Takes about 50 seconds.
+**Learn:** Generated data can leak the answer just as real data can.
+
+## D-022: Give each program its own database login
+Accepted, 2026-12-28, phase 1
+
+**Problem:** One shared login would let any bug reach everything.
+**Decision:** Five roles: `owner`, `app`, `agent`, `pipeline` and `synth`. Each process receives only the password it needs.
+**Why:** If the API were compromised, it holds no login that can read labels or change transactions.
+**Implementation:** `backend/spur/db/setup.py`, `connection.py` and the migration. Passwords are random and live in `.env`, which Git ignores.
+**Learn:** This is called least privilege: give each part only what its job requires.
+
+## D-023: Issue our own transaction IDs
+Accepted, 2026-12-28, phase 2 (changes phase 1)
+
+**Problem:** The order of rows in the source file reveals laundering (E-008).
+**Decision:** Issue IDs by time, shuffled within each minute. Keep the original row numbers in `data/restricted`.
+**Why:** Agents and analysts must see IDs in order to cite evidence, so the IDs must carry no hint. Time order adds nothing new, because the time is already visible.
+**Implementation:** `build_tables` in `data_tools/load.py`.
+**Learn:** An ID should identify something and say nothing else about it.
+
+## D-024: Describe payments using only earlier minutes
+Accepted, 2026-12-28, phase 2
+
+**Problem:** A feature that includes later payments looks brilliant in testing and fails in real use.
+**Decision:** Every history window ends one minute before the payment. Payments in the same minute are ignored, because the source does not say which came first.
+**Details:**
+- 55 features: the payment itself, the sender's and receiver's history, the pair's history, and one step further into the network.
+- Amounts are converted to US dollars for the model only. The rates were measured from the data and never change in it. The app still shows original currencies.
+- Bank IDs and dates are not used, because the model could memorise them.
+
+**Implementation:** `ml/features.py`, in DuckDB. All 5 million payments take about 95 seconds.
+**Check:** A separate, simple Python version gives the same values. Rebuilding days 1 and 2 without the later days gives identical features for all 1,869,370 payments.
+**Learn:** Test for leaks by deleting the future and checking that nothing changes.
+
+## D-025: Give each day one job
+Accepted, 2026-12-28, phase 2
+
+**Problem:** Using the same data to tune, choose and test makes results look better than they are.
+**Decision:** Days 1 to 6 train. Day 7 sets the number of trees, the settings and the hybrid weights. Day 8 chooses the model, the calibration and the alert threshold. Days 9 and 10 are used once, at the end.
+**Rule fixed before seeing results:** The hybrid is chosen only if its gain over XGBoost on day 8 has a 95% interval above zero.
+**Alert budget:** 500 a day, set on day 8. That is close to the roughly 500 laundering payments a day in days 7 and 8, and represents limited analyst time.
+**Implementation:** `ml/train.py` cannot load days 9 and 10. `ml/evaluate.py` runs the final test.
+**Learn:** A test set is only honest the first time you look at it.
+
+## D-026: Build a small GNN that only looks backwards
+Accepted, 2026-12-28, phase 2
+
+**Problem:** You wanted an innovative model. A GNN can learn network shapes that we did not describe by hand, but common designs read the whole network at once, need a large GPU, and can see the future.
+**Decision:** For each payment, read the last 20 earlier payments of both accounts, and the last 10 of each account on the other side.
+**Why:** It cannot see the future by design, and it uses 1.9 GB of GPU memory, so it trains on the RTX 3050 without Colab.
+**Alternatives:** PyTorch Geometric is the usual library, but this design needs only a search and a summary, so plain PyTorch is simpler. Graph transformers are newer, but harder to train and explain.
+**Limit:** Very busy accounts make thousands of payments a day, so their last 20 cover only a short time.
+**Implementation:** `ml/gnn.py`. Tests change the future and confirm that earlier scores stay the same.
+**Learn:** A model can be designed so that a mistake is impossible, which is safer than checking for it.
+
+## D-027: Combine the two models by weighting their scores
+Accepted, 2026-12-28, phase 2
+
+**Problem:** The hybrid must join XGBoost and the GNN.
+**Decision:** Learn one weight for each model's score, using day 7.
+**Why it differs from the briefing:** I first described feeding the GNN's score into XGBoost as a feature. The GNN's scores on its own training days are too good, so XGBoost would learn to trust them too much. Weighting the scores on a day neither model trained on avoids this.
+**Control:** XGBoost plus LightGBM is combined in the same way. Any two models together often do a little better, so this shows whether the GNN adds something special.
+**Implementation:** `fit_blend` in `ml/train.py`.
+**Learn:** Combining models this way is called stacking, and it needs scores on data the models did not train on.
+
+## D-028: Score in the background, never while a page loads
+Accepted, 2026-12-28, phase 2
+
+**Problem:** You asked whether two models would slow the app down.
+**Decision:** Scores and reasons are calculated beforehand and stored in `ops.alerts`. The app only reads them.
+**Why:** Page speed is the same with one model or two, and the running app needs no GPU.
+**Permissions:** The app and agents can read alerts but cannot add or change them. Agents cannot read model results.
+**Implementation:** Migration `0002_alerts.py` and `ml/evaluate.py`.
+**Learn:** Do slow work before it is needed.

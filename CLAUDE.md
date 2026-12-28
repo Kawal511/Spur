@@ -1,0 +1,23 @@
+# Spur
+
+AML investigation platform, built in seven phases. Read `docs/plan.md` first.
+
+## Working rules
+- Brief the owner before each phase and wait for a go-ahead before building it.
+- Record each decision in `docs/decisions.md` and each error in `docs/error.md` in the same change, in plain language, with a "Learn" line.
+- Never invent metrics, dataset facts or results. Mark unknowns as unknown.
+- Labels (`ground_truth` schema, `data/raw`, `data/restricted`) must never reach agents, prompts, logs, the API or the UI.
+- Comments only at the start or end of a function unless one in the middle is essential. No emojis. Type hints everywhere.
+- Ask before changing scope, the stack or a security rule.
+- Commit messages are one short line, with no co-author or AI attribution. Push after good progress, once tests pass.
+
+## Commands
+- Start: `docker compose up -d --build`
+- Load data: `uv run python -m data_tools.load`, then `uv run python -m data_tools.synthetic`
+- Test: `uv run pytest`
+- Lint: `uv run ruff check .` and `uv run ruff format .`
+
+## Layout
+- `backend/spur`: API, settings, database roles and migrations
+- `data_tools`: loader and synthetic data, run on the host and never shipped in the API image
+- Database roles: `owner` (setup and loading), `app`, `agent`, `pipeline` (the only limited role that reads labels), `synth` (writes synthetic data, cannot read labels)
