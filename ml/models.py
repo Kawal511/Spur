@@ -5,7 +5,8 @@ import numpy as np
 import xgboost as xgb
 from sklearn.linear_model import LogisticRegression
 
-from ml.features import FORMATS, NAMES
+from ml.catalog import NAMES
+from ml.features import FORMATS
 
 SEED = 7
 COLUMN = {name: position for position, name in enumerate(NAMES)}
@@ -32,7 +33,8 @@ def payment_type_score(x: np.ndarray, x_train: np.ndarray, y_train: np.ndarray) 
     score = np.zeros(len(x))
     for name in FORMATS:
         column = COLUMN[f"is_{name.lower().replace(' ', '_')}"]
-        score[x[:, column] == 1] = y_train[x_train[:, column] == 1].mean()
+        seen = x_train[:, column] == 1
+        score[x[:, column] == 1] = y_train[seen].mean() if seen.any() else 0.0
     return score
 
 

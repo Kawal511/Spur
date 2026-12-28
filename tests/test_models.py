@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from ml import metrics, models
-from ml.features import NAMES
+from ml.catalog import NAMES
 
 
 @pytest.fixture(scope="module")
@@ -61,3 +61,11 @@ def test_intervals_treat_ties_like_the_measured_value() -> None:
     y = (rng.random(5000) < 0.02 + 0.1 * score).astype(int)
     low, high = metrics.interval(y, score, 2.0, np.arange(5000))["pr_auc"]
     assert low < metrics.pr_auc(y, score) < high
+
+
+def test_a_payment_type_never_seen_in_training_scores_zero() -> None:
+    x = np.zeros((4, len(NAMES)), dtype=np.float32)
+    x[:2, models.COLUMN["is_ach"]] = 1
+    x[2:, models.COLUMN["is_reinvestment"]] = 1
+    score = models.payment_type_score(x, x[:2], np.array([1, 0]))
+    assert score.tolist() == [0.5, 0.5, 0.0, 0.0]

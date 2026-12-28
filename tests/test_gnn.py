@@ -25,7 +25,9 @@ def test_latest_events_match_plain_filtering(payments: tuple[np.ndarray, ...]) -
     graph = gnn.make_graph(sender, receiver, minute, traits, "cpu")
     for row in range(0, COUNT, 7):
         account, now = int(sender[row]), int(minute[row])
-        other, _, mask = gnn.latest_events(graph, torch.tensor([account]), torch.tensor([now]), 10)
+        other, _, mask, _ = gnn.latest_events(
+            graph, torch.tensor([account]), torch.tensor([now]), 10
+        )
         past = [
             (minute[i], int(receiver[i] if sender[i] == account else sender[i]))
             for i in range(COUNT)
@@ -64,7 +66,7 @@ def test_payments_in_the_same_minute_are_ignored() -> None:
     sender, receiver = np.array([1, 1, 1]), np.array([2, 3, 4])
     minute = np.array([5, 9, 9])
     graph = gnn.make_graph(sender, receiver, minute, np.zeros((3, 11), np.float32), "cpu")
-    other, _, mask = gnn.latest_events(graph, torch.tensor([1]), torch.tensor([9]), 5)
+    other, _, mask, _ = gnn.latest_events(graph, torch.tensor([1]), torch.tensor([9]), 5)
     assert other[mask].tolist() == [2]
 
 
@@ -75,3 +77,16 @@ def test_it_can_learn_a_simple_pattern(payments: tuple[np.ndarray, ...]) -> None
     rows = np.arange(COUNT)
     _, log = gnn.train_gnn(graph, y, rows[:450], rows[450:], epochs=8, batch=64)
     assert max(entry["day_7_pr_auc"] for entry in log) > 0.8
+
+
+def test_partners_are_counted_as_people_not_payments() -> None:
+    """Five payments from one account must not look like one payment from each of five."""
+    torch.manual_seed(1)
+    layer = gnn.ByPartner(4).eval()
+    events, mask = torch.ones(2, 5, 4), torch.ones(2, 5, dtype=torch.bool)
+    partner = torch.tensor([[7, 7, 7, 7, 7], [1, 2, 3, 4, 5]])
+    with torch.no_grad():
+        one, five = layer(events, partner, mask)
+        assert not torch.allclose(one, five, atol=1e-3)
+        order = torch.tensor([3, 0, 4, 1, 2])
+        torch.testing.assert_close(layer(events, partner[:, order], mask)[1], five)

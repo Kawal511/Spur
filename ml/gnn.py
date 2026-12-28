@@ -3,6 +3,10 @@
 For each payment it reads the latest earlier payments of the sender and the receiver, and then the
 latest earlier payments of the accounts on the other side of those. Everything stays on the GPU
 and neighbours are found by binary search, so it fits in 4 GB.
+
+Two ideas come from Multi-GNN (arXiv 2306.11586) and MEGA-GNN (arXiv 2412.00241): group payments by
+partner, so five payments from one account look different from one payment each from five accounts,
+and mark events that involve the accounts being scored, which reveals cycles and shared partners.
 """
 
 import time
@@ -31,6 +35,7 @@ class Graph:
     receiver: torch.Tensor
     minute: torch.Tensor
     traits: torch.Tensor
+    currency: torch.Tensor
     event_key: torch.Tensor
     event_payment: torch.Tensor
     event_other: torch.Tensor
@@ -42,8 +47,9 @@ class Graph:
 
 
 def make_graph(
-    sender: np.ndarray, receiver: np.ndarray, minute: np.ndarray, traits: np.ndarray, device: str
-) -> Graph:
+    sender: np.ndarray, receiver: np.ndarray, minute: np.ndarray, traits: np.ndarray, device: str,
+    currency: np.ndarray | None = None,
+) -> Graph:  # fmt: skip
     """Direction is 0 for money out, 1 for money in and 2 for a move within one account."""
     own = sender == receiver
     index = np.arange(len(sender))
@@ -53,13 +59,15 @@ def make_graph(
     direction = np.concatenate([np.where(own, 2, 0), np.ones((~own).sum(), dtype=np.int64)])
     key = account * MINUTE_SPAN + minute[payment]
     order = np.argsort(key, kind="stable")
+    if currency is None:
+        currency = np.zeros(len(sender))
 
     def put(values: np.ndarray, kind: torch.dtype) -> torch.Tensor:
         return torch.as_tensor(np.ascontiguousarray(values), dtype=kind, device=device)
 
     return Graph(
         put(sender, torch.int64), put(receiver, torch.int64), put(minute, torch.int64),
-        put(traits, torch.float16), put(key[order], torch.int64),
+        put(traits, torch.float16), put(currency, torch.int8), put(key[order], torch.int64),
         put(payment[order], torch.int32), put(other[order], torch.int32),
         put(direction[order], torch.int8),
     )  # fmt: skip
@@ -76,6 +84,7 @@ def load_graph(transactions: Path, accounts: Path, device: str) -> tuple[Graph, 
                     SELECT unnest(?::VARCHAR[]) AS currency, unnest(?::DOUBLE[]) AS units)
                 SELECT t.transaction_id AS id, t.from_account_id AS s, t.to_account_id AS r,
                     epoch(t.occurred_at)::BIGINT // 60 AS minute,
+                    list_position(?::VARCHAR[], t.paid_currency) AS currency,
                     (ln(t.amount_paid::DOUBLE / units + 1) / 10)::FLOAT AS size, {flags},
                     (t.paid_currency <> t.received_currency)::FLOAT AS crossed,
                     (f.bank_id = d.bank_id)::FLOAT AS same_bank,
@@ -87,6 +96,7 @@ def load_graph(transactions: Path, accounts: Path, device: str) -> tuple[Graph, 
             [
                 list(UNITS_PER_USD),
                 list(UNITS_PER_USD.values()),
+                list(UNITS_PER_USD),
                 transactions.as_posix(),
                 accounts.as_posix(),
                 accounts.as_posix(),
@@ -94,14 +104,15 @@ def load_graph(transactions: Path, accounts: Path, device: str) -> tuple[Graph, 
         ).fetchnumpy()
     names = ["size", *[f"f{i}" for i in range(len(FORMATS))], "crossed", "same_bank", "same_owner"]
     traits = np.stack([rows[name] for name in names], axis=1)
-    graph = make_graph(rows["s"], rows["r"], rows["minute"] - FIRST_MINUTE, traits, device)
+    graph = make_graph(rows["s"], rows["r"], rows["minute"] - FIRST_MINUTE, traits, device,
+                       rows["currency"])  # fmt: skip
     return graph, rows["id"]
 
 
 def latest_events(
     graph: Graph, account: torch.Tensor, minute: torch.Tensor, count: int
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Find each account's last events before a minute: payment, other account, and event traits.
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Find each account's last events before a minute: other account, traits, mask and payment.
 
     The search stops at the first event of the given minute, so that minute itself is excluded.
     Empty places point at event 0 and have a False mask.
@@ -115,7 +126,7 @@ def latest_events(
     direction = nn.functional.one_hot(graph.event_direction[safe].long(), 3).float()
     recency = torch.stack([torch.log1p(age) / 10, torch.exp(-age / 60), torch.exp(-age / 1440)], -1)
     traits = torch.cat([graph.traits[payment].float(), direction, recency], -1)
-    return graph.event_other[safe].long(), traits * mask[..., None], mask
+    return graph.event_other[safe].long(), traits * mask[..., None], mask, payment
 
 
 class Gather(nn.Module):
@@ -137,12 +148,40 @@ class Gather(nn.Module):
         return self.join(torch.cat([mean, largest, (spread + 1e-6).sqrt(), count / 20], -1))
 
 
+class ByPartner(nn.Module):
+    """Let each event see the other events with the same partner, then count partners equally."""
+
+    def __init__(self, inputs: int) -> None:
+        super().__init__()
+        self.each = nn.Sequential(nn.Linear(inputs, WIDTH), nn.GELU())
+        self.gather = Gather(WIDTH * 2 + 2)
+        self.partners = nn.Sequential(nn.Linear(WIDTH + 1, WIDTH), nn.GELU())
+        self.join = nn.Sequential(nn.Linear(WIDTH * 2, WIDTH), nn.GELU(), nn.LayerNorm(WIDTH))
+
+    def forward(
+        self, events: torch.Tensor, partner: torch.Tensor, mask: torch.Tensor
+    ) -> torch.Tensor:
+        hidden = self.each(events) * mask[..., None]
+        alike = (partner[..., None] == partner[..., None, :]) & mask[..., None] & mask[..., None, :]
+        alike = alike.to(hidden.dtype)
+        count = alike.sum(-1, keepdim=True).clamp(min=1)
+        shared = alike @ hidden / count
+        extra = torch.cat([1 / count, torch.log1p(count) / 3], -1) * mask[..., None]
+        summary = self.gather(torch.cat([hidden, shared, extra], -1), mask)
+        weight = mask[..., None] / count
+        people = weight.sum(-2)
+        average = (shared * weight).sum(-2) / people.clamp(min=1)
+        return self.join(
+            torch.cat([summary, self.partners(torch.cat([average, people / 20], -1))], -1)
+        )
+
+
 class BackwardGNN(nn.Module):
     def __init__(self, traits: int, dropout: float = 0.1) -> None:
         super().__init__()
         event = traits + 6
-        self.outer = Gather(event)
-        self.inner = Gather(event + WIDTH)
+        self.outer = Gather(event + 5)
+        self.inner = ByPartner(event + WIDTH + 5)
         self.output = nn.Sequential(
             nn.Linear(WIDTH * 2 + traits, WIDTH * 2), nn.GELU(), nn.Dropout(dropout),
             nn.Linear(WIDTH * 2, WIDTH), nn.GELU(), nn.Linear(WIDTH, 1),
@@ -152,14 +191,33 @@ class BackwardGNN(nn.Module):
         """Both hops stop at the minute of the payment being scored."""
         minute = graph.minute[rows][:, None].expand(-1, 2)
         ends = torch.stack([graph.sender[rows], graph.receiver[rows]], 1)
-        other, near, near_mask = latest_events(graph, ends, minute, FIRST_HOP)
+        other, near, near_mask, paid = latest_events(graph, ends, minute, FIRST_HOP)
         later = minute[..., None].expand_as(other)
-        _, far, far_mask = latest_events(graph, other, later, SECOND_HOP)
-        neighbours = self.outer(far, far_mask & near_mask[..., None])
-        summary = self.inner(torch.cat([near, neighbours], -1), near_mask)
+        far_other, far, far_mask, far_paid = latest_events(graph, other, later, SECOND_HOP)
+        far_mask = far_mask & near_mask[..., None]
+        near_notes = self.compare(graph, rows[:, None, None], paid, near_mask, [
+            other == ends.flip(1)[..., None]
+        ])  # fmt: skip
+        far_notes = self.compare(graph, paid[..., None], far_paid, far_mask, [
+            far_other == ends[:, 0, None, None, None], far_other == ends[:, 1, None, None, None],
+        ])  # fmt: skip
+        near_notes = nn.functional.pad(near_notes, (0, 1))
+        neighbours = self.outer(torch.cat([far, far_notes], -1), far_mask)
+        summary = self.inner(torch.cat([near, neighbours, near_notes], -1), other, near_mask)
         return self.output(torch.cat([summary.flatten(1), graph.traits[rows].float()], 1)).squeeze(
             1
         )
+
+    @staticmethod
+    def compare(
+        graph: Graph, first: torch.Tensor, second: torch.Tensor, mask: torch.Tensor,
+        flags: list[torch.Tensor],
+    ) -> torch.Tensor:  # fmt: skip
+        """Difference in size, a flag for nearly equal size, same currency, and any other flags."""
+        gap = (graph.traits[second][..., 0].float() - graph.traits[first][..., 0].float()) * 10
+        notes = [gap.clamp(-10, 10) / 5, torch.exp(-gap.abs() * 10),
+                 graph.currency[first] == graph.currency[second], *flags]  # fmt: skip
+        return torch.stack([note.float() for note in notes], -1) * mask[..., None]
 
 
 @torch.no_grad()
@@ -236,32 +294,23 @@ def rows_in(graph: Graph, period: tuple[int, int]) -> np.ndarray:
     return np.flatnonzero((day >= period[0]) & (day <= period[1]))
 
 
-TRIALS = [
-    {},
-    {"repeat": 3, "dropout": 0.3},
-    {"repeat": 3, "dropout": 0.3, "peak_rate": 1.5e-3},
-    {"repeat": 3, "dropout": 0.3, "peak_rate": 1.5e-3, "normal_per_epoch": 800_000},
-]
+SEEDS = (7, 8)
+SETTINGS = {"repeat": 3, "dropout": 0.3}
 
 
 def main(output: Path = Path("data/models/gnn.pt")) -> None:
-    """Try each setting and keep the network with the best day 7 score."""
+    """Train one network per seed. Their average is steadier than either one alone."""
     folder = Path("data/processed")
     device = "cuda" if torch.cuda.is_available() else "cpu"
     graph, ids = load_graph(folder / "transactions.parquet", folder / "accounts.parquet", device)
     y = load_labels(ids)
     output.parent.mkdir(parents=True, exist_ok=True)
-    best, history = -1.0, []
-    for changes in TRIALS:
-        print(changes, flush=True)
-        model, log = train_gnn(graph, y, rows_in(graph, TRAIN), rows_in(graph, TUNE), **changes)
-        value = max(entry["day_7_pr_auc"] for entry in log)
-        history.append({"changes": changes, "day_7_pr_auc": value, "log": log})
-        if value > best:
-            best, state = value, model.state_dict()
-        peak = torch.cuda.max_memory_allocated() / 2**30 if device == "cuda" else 0.0
-        torch.save({"state": state, "trials": history, "peak_gb": peak}, output)
-    print(f"Best {best:.4f}, peak GPU memory {peak:.2f} GB")
+    states = []
+    for seed in SEEDS:
+        train, tune = rows_in(graph, TRAIN), rows_in(graph, TUNE)
+        model, _ = train_gnn(graph, y, train, tune, seed=seed, **SETTINGS)
+        states.append(model.state_dict())
+        torch.save({"states": states}, output)
 
 
 if __name__ == "__main__":

@@ -1,12 +1,14 @@
-"""The final test on days 9 and 10, and the alerts for days 7 to 10.
+"""The fresh test on HI-Medium, a repeat on HI-Small days 9 and 10, and the alerts the app uses.
 
-Run this once, after ml.train has fixed every choice. Nothing here may feed back into training.
+Every choice was made on HI-Small days 1 to 8. HI-Medium was never used for training or choosing, so
+its result is the one to quote. HI-Small days 9 and 10 had been seen with an earlier model (D-033).
 """
 
 import hashlib
 import json
 import pickle
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import duckdb
@@ -17,17 +19,20 @@ from psycopg.types.json import Jsonb
 from sklearn.metrics import precision_recall_curve
 
 from ml import data, metrics, models
-from ml.features import NAMES, NAMES_WITHOUT_PAYMENT_TYPE
-from ml.features import explain as describe
-from ml.train import FOLDER, SCHEMES, Scores, blend, gnn_scores, probability, scheme_groups
+from ml.catalog import NAMES, NAMES_WITHOUT_PAYMENT_TYPE
+from ml.catalog import explain as describe
+from ml.train import FOLDER, Scores, add_blends, gnn_scores, probability, scheme_groups
 from spur.db.connection import connect
 
 RESULTS = Path("docs/reports/phase2_results.json")
-SCHEME_NAMES = Path("data/restricted/schemes.parquet")
+FRESH = Path("data/medium")
+EARLIER = FOLDER / "v1" / "fresh_scores.npz"
 
 
-def score_everything(x: np.ndarray, choice: dict) -> tuple[Scores, dict[str, float]]:
-    """Score every payment from day 7 onwards with each model, and time the ones we may use."""
+def score_everything(
+    x: np.ndarray, choice: dict, period: tuple[int, int], root: Path
+) -> tuple[Scores, dict[str, float]]:
+    """Score every payment with each model, and time the ones the app may use."""
     keep = [models.COLUMN[name] for name in NAMES_WITHOUT_PAYMENT_TYPE]
     type_score = np.zeros(len(x))
     for name, rate in choice["payment_type_rates"].items():
@@ -40,27 +45,34 @@ def score_everything(x: np.ndarray, choice: dict) -> tuple[Scores, dict[str, flo
         "volume": models.volume_score(x),
         "payment_type": type_score,
         "rules": models.rules_score(x),
-        "logistic": logistic.score(x),
+        "logistic": np.concatenate([logistic.score(part) for part in np.array_split(x, 20)]),
         "xgboost_without_payment_type": models.score_xgboost(blind, x[:, keep]),
-        "lightgbm": models.score_lightgbm(light, x),
     }
-    started = time.perf_counter()
-    scores["xgboost"] = models.score_xgboost(trees, x)
-    middle = time.perf_counter()
-    scores["gnn"] = gnn_scores((7, 18))
-    seconds = {"xgboost": middle - started, "gnn": time.perf_counter() - middle}
-    for name, second in (("two_trees", "lightgbm"), ("hybrid", "gnn")):
-        scores[name] = blend([scores["xgboost"], scores[second]], choice["weights"][name])
+    seconds = {}
+    for name, score in (
+        ("xgboost", lambda: models.score_xgboost(trees, x)),
+        ("lightgbm", lambda: models.score_lightgbm(light, x)),
+        ("gnn", lambda: gnn_scores(period, root)),
+    ):
+        started = time.perf_counter()
+        scores[name] = score()
+        seconds[name] = round(time.perf_counter() - started, 1)
+    add_blends(scores, choice["weights"])
     return scores, seconds
 
 
-def recall_by_scheme(ids: np.ndarray, y: np.ndarray, flagged: np.ndarray) -> dict[str, dict]:
+def recall_by_scheme(
+    ids: np.ndarray, y: np.ndarray, flagged: np.ndarray, root: Path
+) -> dict[str, dict]:
     """Share of laundering found, by pattern and by whether the scheme began before the test."""
     with duckdb.connect() as duck:
         rows = duck.execute(
             """SELECT transaction_id, pattern, starts_at < TIMESTAMP '2022-09-09'
                FROM read_parquet(?) JOIN read_parquet(?) USING (scheme_id)""",
-            [SCHEMES.as_posix(), SCHEME_NAMES.as_posix()],
+            [
+                (root / "restricted" / name).as_posix()
+                for name in ("scheme_transactions.parquet", "schemes.parquet")
+            ],
         ).fetchall()
     known = {number: (pattern, early) for number, pattern, early in rows}
     groups: dict[str, dict[str, list[bool]]] = {"pattern": {}, "began": {}}
@@ -124,7 +136,7 @@ def save(
             "SELECT string_agg(sha256, '' ORDER BY file_name) FROM core.data_loads"
         ).fetchone()[0]
         digest = hashlib.sha256(source.encode())
-        for name in ("xgboost.json", "gnn.pt", "choice.json"):
+        for name in ("xgboost.json", "lightgbm.txt", "gnn.pt", "choice.json"):
             digest.update((FOLDER / name).read_bytes())
         version = f"risk-{digest.hexdigest()[:12]}"
         if conn.execute(
@@ -151,60 +163,92 @@ def save(
     return version, True
 
 
-def main() -> None:
-    choice = json.loads((FOLDER / "choice.json").read_text(encoding="utf-8"))
-    table = data.load_table(period=(7, 18))
-    scores, seconds = score_everything(table.x, choice)
-    test, day_8 = table.days(data.TEST), table.days(data.CHOOSE)
-    y, groups = table.y[test], scheme_groups(table.ids[test])
-    per_day = choice["alerts_per_day"]
-    by_model = {}
-    for name, score in scores.items():
-        threshold = float(np.sort(score[day_8])[-per_day])
-        by_model[name] = {
-            "pr_auc": metrics.pr_auc(y, score[test]),
-            "at_threshold": metrics.at_threshold(y, score[test], threshold),
-            "top_1000": metrics.at_top(y, score[test], 1000),
-            "interval": metrics.interval(y, score[test], threshold, groups),
-        }
-    chosen = choice["chosen"]
-    chance = probability(scores[chosen], choice["calibration"])
+def measure(
+    table: data.Table, scores: Scores, choice: dict, root: Path, repeats: int
+) -> dict[str, object]:
+    """Compare every model on one set of days, using thresholds fixed on HI-Small day 8."""
+    y, groups = table.y, scheme_groups(table.ids, root)
+    chosen = scores[choice["chosen"]]
+    chance = probability(chosen, choice["calibration"])
     flagged = chance >= choice["threshold"]
+
+    def score_card(item: tuple[str, np.ndarray]) -> tuple[str, dict]:
+        name, score = item
+        threshold = choice["margin_thresholds"][name]
+        return name, {
+            "pr_auc": metrics.pr_auc(y, score),
+            "at_threshold": metrics.at_threshold(y, score, threshold),
+            "interval": metrics.interval(y, score, threshold, groups, repeats),
+        }
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        by_model = dict(pool.map(score_card, scores.items()))
     curves = {}
-    for name in ("logistic", "gnn", "xgboost", "hybrid"):
-        precision, recall, _ = precision_recall_curve(y, scores[name][test])
+    for name in ("logistic", "gnn", "xgboost", choice["chosen"]):
+        precision, recall, _ = precision_recall_curve(y, scores[name])
         at = np.linspace(0, 1, 101)
         curves[name] = np.interp(at, recall[::-1], precision[::-1]).round(4).tolist()
-    network = scores["gnn"] >= np.sort(scores["gnn"][day_8])[-per_day]
-    raise_alert = flagged & (table.day <= 10)
-    reasons, strength = explain(
-        table.x[raise_alert], network[raise_alert] if chosen == "hybrid" else None
-    )
-    with_tail = table.day >= 9
+    gains = {
+        f"over_{other}": metrics.improvement(y, chosen, scores[other], groups, repeats)
+        for other in ("xgboost", "lightgbm", "gnn")
+    }
+    return {
+        "payments": len(y),
+        "laundering": int(y.sum()),
+        "models": by_model,
+        "gain_of_chosen": gains,
+        "recall": recall_by_scheme(table.ids, y, flagged, root),
+        "calibration": calibration_table(y, chance),
+        "curves": curves,
+    }
+
+
+def fresh_test(choice: dict) -> dict:
+    """The one-time test. The earlier hybrid is compared too if its scores were saved."""
+    table = data.load_table(FRESH, data.TEST)
+    scores, seconds = score_everything(table.x, choice, data.TEST, FRESH)
+    results = measure(table, scores, choice, FRESH, repeats=100)
+    results["scoring_seconds"] = seconds
+    if EARLIER.exists():
+        saved = np.load(EARLIER)
+        if not np.array_equal(saved["ids"], table.ids):
+            raise ValueError("The earlier scores belong to other payments")
+        groups = scheme_groups(table.ids, FRESH)
+        old = saved["margin"]
+        results["earlier_hybrid"] = {
+            "pr_auc": metrics.pr_auc(table.y, old),
+            "at_threshold": metrics.at_threshold(table.y, old, float(saved["threshold"])),
+            "gain_of_chosen": metrics.improvement(
+                table.y, scores[choice["chosen"]], old, groups, 100
+            ),
+        }
+    return results
+
+
+def main() -> None:
+    choice = json.loads((FOLDER / "choice.json").read_text(encoding="utf-8"))
+    chosen = choice["chosen"]
+    fresh = fresh_test(choice)
+    period = (data.TUNE[0], data.TEST[1])
+    table = data.load_table(period=period)
+    scores, _ = score_everything(table.x, choice, period, data.ROOT)
+    test = table.days(data.TEST)
+    part = data.Table(table.ids[test], table.day[test], table.x[test], table.y[test])
+    repeat = measure(part, {n: s[test] for n, s in scores.items()}, choice, data.ROOT, 300)
+    chance = probability(scores[chosen], choice["calibration"])
+    alert = chance >= choice["threshold"]
+    network = scores["gnn"] >= choice["margin_thresholds"]["gnn"]
+    reasons, strength = explain(table.x[alert], None if chosen == "xgboost" else network[alert])
     results = {
         "chosen": chosen,
-        "test_payments": int(test.sum()),
-        "test_laundering": int(y.sum()),
-        "models": by_model,
-        "hybrid_gain_over_xgboost": metrics.improvement(
-            y, scores["hybrid"][test], scores["xgboost"][test], groups
-        ),
-        "two_trees_gain_over_xgboost": metrics.improvement(
-            y, scores["two_trees"][test], scores["xgboost"][test], groups
-        ),
-        "recall": recall_by_scheme(table.ids[test], y, flagged[test]),
-        "calibration": calibration_table(y, chance[test]),
-        "pr_auc_if_late_days_were_included": {
-            name: metrics.pr_auc(table.y[with_tail], scores[name][with_tail])
-            for name in ("payment_type", "xgboost", "hybrid")
-        },
-        "curves": curves,
+        "fresh": fresh,
+        "seen_before": repeat,
         "feature_strength": strength,
-        "scoring_seconds": {k: round(v, 1) for k, v in seconds.items()},
-        "scored_payments": len(table.y),
-        "alerts": {str(d): int((raise_alert & (table.day == d)).sum()) for d in (7, 8, 9, 10)},
+        "alerts": {str(d): int((alert & (table.day == d)).sum()) for d in range(7, 11)},
     }
-    version, added = save(choice, results, table.ids[raise_alert], chance[raise_alert], reasons)
+    unsaved = json.dumps(results, indent=2, allow_nan=False)
+    (FOLDER / "evaluation.json").write_text(unsaved, encoding="utf-8")
+    version, added = save(choice, results, table.ids[alert], chance[alert], reasons)
     results["model_version"] = version
     RESULTS.parent.mkdir(parents=True, exist_ok=True)
     RESULTS.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")

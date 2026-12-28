@@ -19,7 +19,7 @@ LABELS = {
     "rules": "Hand-written rules", "logistic": "Logistic regression",
     "xgboost_without_payment_type": "XGBoost without payment type", "gnn": "GNN alone",
     "lightgbm": "LightGBM", "xgboost": "XGBoost", "two_trees": "XGBoost + LightGBM",
-    "hybrid": "Hybrid (XGBoost + GNN)",
+    "hybrid": "XGBoost + GNN", "all_three": "XGBoost + LightGBM + GNN",
 }  # fmt: skip
 
 
@@ -63,22 +63,23 @@ def bars(
 
 
 def draw_charts(results: dict) -> None:
-    models = results["models"]
-    order = sorted(LABELS, key=lambda name: -models[name]["pr_auc"])
+    fresh, chosen = results["fresh"], results["chosen"]
+    models = fresh["models"]
+    order = sorted(models, key=lambda name: -models[name]["pr_auc"])
     bars(
         [LABELS[n] for n in order], [models[n]["pr_auc"] for n in order],
-        "How well each model ranks laundering, days 9 and 10",
+        "How well each model ranks laundering, fresh data",
         "PR-AUC, with 95% interval (higher is better)", "phase2_models.png",
-        [f"{models[n]['pr_auc']:.3f}" for n in order], {LABELS[results["chosen"]]},
+        [f"{models[n]['pr_auc']:.3f}" for n in order], {LABELS[chosen]},
         [models[n]["interval"]["pr_auc"] for n in order],
     )  # fmt: skip
 
-    figure, axes = new_figure("Precision against recall, days 9 and 10", 4.6)
+    figure, axes = new_figure("Precision against recall, fresh data", 4.6)
     at = [i / 100 for i in range(101)]
-    styles = {"hybrid": (BLUE, "-"), "xgboost": (ORANGE, "--"), "gnn": (AQUA, "-."),
+    styles = {chosen: (BLUE, "-"), "xgboost": (ORANGE, "--"), "gnn": (AQUA, "-."),
               "logistic": (MUTED, ":")}  # fmt: skip
     for name, (color, line) in styles.items():
-        axes.plot(at, results["curves"][name], line, color=color, linewidth=2, label=LABELS[name])
+        axes.plot(at, fresh["curves"][name], line, color=color, linewidth=2, label=LABELS[name])
     axes.set(xlim=(0, 1), ylim=(0, 1.02))
     axes.set_xlabel("Recall: share of all laundering found", color=MUTED)
     axes.set_ylabel("Precision: share of alerts that are right", color=MUTED)
@@ -86,12 +87,13 @@ def draw_charts(results: dict) -> None:
     axes.legend(frameon=False, loc="upper right")
     finish(figure, "phase2_precision_recall.png")
 
-    patterns = results["recall"]["pattern"]
+    patterns = fresh["recall"]["pattern"]
     names = sorted(patterns, key=lambda name: -patterns[name]["recall"])
     bars(
         [n.capitalize() for n in names], [patterns[n]["recall"] for n in names],
-        "Laundering found, by pattern", "Recall at the alert threshold", "phase2_patterns.png",
-        [f"{patterns[n]['found']} of {patterns[n]['laundering']}" for n in names],
+        "Laundering found, by pattern, fresh data", "Recall at the alert threshold",
+        "phase2_patterns.png",
+        [f"{patterns[n]['found']:,} of {patterns[n]['laundering']:,}" for n in names],
         {n.capitalize() for n in names},
     )  # fmt: skip
 
@@ -116,39 +118,61 @@ def gain(entry: dict) -> str:
     return f"{entry['change']:+.3f} (95% interval {low:+.3f} to {high:+.3f})"
 
 
-def write_report(results: dict, choice: dict) -> None:
-    models, best = results["models"], results["models"][results["chosen"]]
-    order = sorted(LABELS, key=lambda name: -models[name]["pr_auc"])
+def model_table(models: dict) -> str:
     rows = "\n".join(
-        f"| {LABELS[n]} | {models[n]['pr_auc']:.3f} | {percent(models[n]['at_threshold']['precision'])}"
-        f" | {percent(models[n]['at_threshold']['recall'])} | {models[n]['at_threshold']['f1']:.3f}"
-        f" | {models[n]['at_threshold']['alerts']:,} |"
-        for n in order
+        f"| {LABELS[n]} | {m['pr_auc']:.3f} | {percent(m['at_threshold']['precision'])}"
+        f" | {percent(m['at_threshold']['recall'])} | {m['at_threshold']['f1']:.3f}"
+        f" | {m['at_threshold']['alerts']:,} |"
+        for n, m in sorted(models.items(), key=lambda item: -item[1]["pr_auc"])
     )
+    return (
+        f"| Model | PR-AUC | Precision | Recall | F1 | Alerts |\n|---|---|---|---|---|---|\n{rows}"
+    )
+
+
+def write_report(results: dict, choice: dict) -> None:
+    fresh, again, chosen = results["fresh"], results["seen_before"], results["chosen"]
+    best, seen = fresh["models"][chosen], again["models"][chosen]
+    at, gaps = best["at_threshold"], best["interval"]
+    patterns = fresh["recall"]["pattern"]
+    listed = [v for name, v in patterns.items() if name != "No listed pattern"]
+    found, total = sum(v["found"] for v in listed), sum(v["laundering"] for v in listed)
+    hidden = patterns["No listed pattern"]
     bands = "\n".join(
         f"| {percent(b['from'])} to {percent(b['to'])} | {b['payments']:,} | {percent(b['predicted'])}"
         f" | {percent(b['real'])} |"
-        for b in results["calibration"]
+        for b in fresh["calibration"]
     )
-    began = "\n".join(
-        f"| {name} | {v['laundering']} | {percent(v['recall'])} |"
-        for name, v in results["recall"]["began"].items()
+    old = fresh.get("earlier_hybrid")
+    earlier = ""
+    if old:
+        cut = old["at_threshold"]
+        earlier = f"""
+## Compared with our first hybrid
+
+Both were scored on the same fresh payments.
+
+| Version | PR-AUC | Precision | Recall | F1 | Alerts |
+|---|---|---|---|---|---|
+| First hybrid (55 features, first GNN) | {old["pr_auc"]:.3f} | {percent(cut["precision"])} | {percent(cut["recall"])} | {cut["f1"]:.3f} | {cut["alerts"]:,} |
+| New model | {best["pr_auc"]:.3f} | {percent(at["precision"])} | {percent(at["recall"])} | {at["f1"]:.3f} | {at["alerts"]:,} |
+
+Change in PR-AUC: {gain(old["gain_of_chosen"])}.
+"""
+    gains = "\n".join(
+        f"| {LABELS[name.removeprefix('over_')]} | {gain(value)} |"
+        for name, value in fresh["gain_of_chosen"].items()
     )
-    late = results["pr_auc_if_late_days_were_included"]
-    late_rows = "\n".join(
-        f"| {LABELS[n]} | {models[n]['pr_auc']:.3f} | {late[n]:.3f} |" for n in late
-    )
-    at, gaps = best["at_threshold"], best["interval"]
-    day_8 = choice["gain_over_xgboost_day_8"]
+    speed = ", ".join(f"{LABELS[n]} {s} s" for n, s in fresh["scoring_seconds"].items())
     text = f"""# Phase 2 Report: Risk Model
 
-Model version `{results["model_version"]}`. Generated by `ml/report.py` from stored results.
+Model version `{results["model_version"]}`. Generated by `ml/report.py` from stored results. Every approach we tried, and why it was kept or dropped, is in [the experiment log](../experiments.md).
 
 **Synthetic data.** These numbers show how the model works on IBM's simulated payments. They say nothing about real criminals or a real bank.
 
-## Result
+## Result on fresh data
 
-Chosen model: **{LABELS[results["chosen"]]}**. It was tested once on days 9 and 10, which played no part in training or in any choice: {results["test_payments"]:,} payments, of which {results["test_laundering"]} are laundering.
+Chosen model: **{LABELS[chosen]}**. It was trained and chosen on HI-Small days 1 to 8, then tested once on days 9 and 10 of HI-Medium, a separate dataset it had never seen: {fresh["payments"]:,} payments, of which {fresh["laundering"]:,} are laundering.
 
 | Measure | Result | 95% interval |
 |---|---|---|
@@ -157,46 +181,35 @@ Chosen model: **{LABELS[results["chosen"]]}**. It was tested once on days 9 and 
 | F1 | {at["f1"]:.3f} | {gaps["f1"][0]:.3f} to {gaps["f1"][1]:.3f} |
 | PR-AUC | {best["pr_auc"]:.3f} | {gaps["pr_auc"][0]:.3f} to {gaps["pr_auc"][1]:.3f} |
 
-It raised {at["alerts"]:,} alerts, of which {at["found"]} were laundering. **It missed {results["test_laundering"] - at["found"]}.** Picking payments at random would be right about {percent(results["test_laundering"] / results["test_payments"])} of the time.
-
-## All models
+It raised {at["alerts"]:,} alerts, of which {at["found"]:,} were laundering, and missed {fresh["laundering"] - at["found"]:,}. Picking payments at random would be right about {percent(fresh["laundering"] / fresh["payments"])} of the time.
+{earlier}
+## All models on the fresh data
 
 ![PR-AUC of every model](phase2_models.png)
 
-| Model | PR-AUC | Precision | Recall | F1 | Alerts |
-|---|---|---|---|---|---|
-{rows}
+{model_table(fresh["models"])}
 
-Each model's threshold gives {choice["alerts_per_day"]} alerts on day 8. Models with many tied scores can raise far more.
+Each model's threshold gives {choice["alerts_per_day"]} alerts on HI-Small day 8 and was not adjusted for HI-Medium, which has more payments.
 
 ![Precision against recall](phase2_precision_recall.png)
 
-## Did the GNN help?
+| Gain of the chosen model over | Change in PR-AUC |
+|---|---|
+{gains}
 
-The rule was fixed before the results were seen: choose the hybrid only if its gain over XGBoost on day 8 has an interval above zero.
-
-| Change in PR-AUC against XGBoost | Day 8 (used to choose) | Days 9 and 10 (test) |
-|---|---|---|
-| Adding the GNN | {gain(day_8["hybrid"])} | {gain(results["hybrid_gain_over_xgboost"])} |
-| Adding LightGBM (control) | {gain(day_8["two_trees"])} | {gain(results["two_trees_gain_over_xgboost"])} |
-
-The control shows how much comes from simply combining any two models.
-
-Scoring {results["scored_payments"]:,} payments took {results["scoring_seconds"]["xgboost"]} s for XGBoost and {results["scoring_seconds"]["gnn"]} s for the GNN, which includes loading the network. This happens in the background, so it adds nothing to page loading.
+Scoring time: {speed}. This happens in the background, so it adds nothing to page loading.
 
 ## What it finds and misses
 
 ![Recall by pattern](phase2_patterns.png)
 
-| Scheme began | Laundering payments | Recall |
-|---|---|---|
-{began}
+It found {found:,} of {total:,} laundering payments that follow a listed pattern ({percent(found / total)}), but only {hidden["found"]:,} of {hidden["laundering"]:,} that do not ({percent(hidden["recall"])}). The dataset's authors describe the second kind as spending disguised as ordinary activity.
 
 ## What drives the alerts
 
 ![Strongest features](phase2_features.png)
 
-`s_` is the sender's account and `r_` is the receiver's.
+`s_` is the sender's account, `r_` the receiver's, `so_` the sender's owner and `ro_` the receiver's owner. This covers the XGBoost part only.
 
 ## Can the score be read as a chance?
 
@@ -204,20 +217,22 @@ Scoring {results["scored_payments"]:,} payments took {results["scoring_seconds"]
 |---|---|---|---|
 {bands}
 
-## Effect of the misleading late days
+## HI-Small days 9 and 10, for reference
 
-| PR-AUC | Days 9 and 10 | If days 11 to 18 were included |
-|---|---|---|
-{late_rows}
+These days had already been seen with the first hybrid, so this is not a fresh test.
+
+{model_table(again["models"])}
+
+The chosen model has a PR-AUC of {seen["pr_auc"]:.3f} here. The first hybrid had 0.568 on the same days.
 
 ## Limits
 
-- The data is simulated, and payment type is a strong clue that may not exist at a real bank.
+- The data is simulated. HI-Medium comes from the same simulator, so it is a test on new payments, not on a new kind of world.
+- Payment type is a strong clue that may not exist at a real bank, and a real bank knows only its own customers' owners.
 - The period is short, so accounts have little history.
-- The results cannot be compared directly with published ones, because the late days are excluded.
-- Intervals treat each laundering scheme as one unit. They do not cover other days, other datasets or retraining with another random seed.
+- Intervals treat each laundering scheme as one unit. They do not cover other days or retraining.
 """
-    (OUTPUT / "phase2_risk_model.md").write_text(text, encoding="utf-8")
+    (OUTPUT / "phase2_risk_model.md").write_text(text, encoding="utf-8", newline="\n")
 
 
 def main() -> None:

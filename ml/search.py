@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from ml import data, metrics, models
-from ml.features import NAMES
+from ml.catalog import NAMES
 
 XGB_START = {"eta": 0.1, "colsample_bytree": 0.6}
 LGB_START = {"learning_rate": 0.05}
