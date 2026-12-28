@@ -134,12 +134,13 @@ HI-Small, 1 to 10 September only. Counts were measured from the file.
 
 | Set | Days | Transactions | Laundering |
 |---|---|---|---|
-| Train | 1 to 6 | 3,248,921 (64%) | 2,530 |
+| History only | 1 to 2 | 1,869,370 (37%) | 730 |
+| Train | 3 to 6 (D-034) | 1,379,551 (27%) | 1,800 |
 | Validation | 7 to 8 (7 tunes, 8 chooses, D-025) | 965,524 (19%) | 1,036 |
 | Test | 9 to 10 | 862,792 (17%) | 956 |
 | Excluded tail | 11 to 18 | 1,108 | 655 |
 
-Recall is reported separately for schemes that began before day 9 and those that began on day 9 or 10. Results are in [the phase 2 report](reports/phase2_risk_model.md).
+Recall is reported separately for schemes that began before day 9 and those that began on day 9 or 10. The model was later improved, so days 9 and 10 are no longer a fresh test. The final score comes from days 9 and 10 of HI-Medium, used once (D-033). Results are in [the phase 2 report](reports/phase2_risk_model.md).
 
 ## 5. Phase 5: agent evaluation
 

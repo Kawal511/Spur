@@ -125,3 +125,48 @@ Solved, 2026-12-28, phase 2
 **Fix:** `explain` in `ml/features.py` now writes "Payment of about USD 17,393" and "First payment from this sender to this receiver".
 **Check:** Tests on the wording, and a look at a random sample of saved alerts.
 **Learn:** Look at real output, not only at passing tests.
+
+## E-013: Training on days when every account looked new
+Solved, 2026-12-29, phase 2
+
+**Symptom:** The tree models did worse with six days of training data than with four.
+**Cause:** On days 1 and 2 there is almost no history, so normal accounts look as new and strange as suspicious ones.
+**Fix:** Training starts on day 3 (D-034).
+**Check:** Better with both seeds, for XGBoost and for the GNN.
+**Learn:** Check whether your inputs mean the same thing in every part of the data.
+
+## E-014: The computer nearly ran out of memory
+Solved, 2026-12-29, phase 2
+
+**Symptom:** Only 0.5 GB of memory was free, and every job slowed down.
+**Cause:** Too many training jobs were running at the same time.
+**Fix:** Stopped one job, compared ideas on a sample of normal payments, and ran fewer jobs together. `ml/data.py` now reads the features in small groups of columns.
+**Check:** At least 3.5 GB stayed free whenever it was checked afterwards.
+**Learn:** Parallel work only helps until something runs out.
+
+## E-015: A saved model that no longer fitted the code
+Solved, 2026-12-29, phase 2
+
+**Symptom:** The saved GNN could not be loaded after the network was redesigned.
+**Cause:** A model file holds only numbers. It needs exactly the code that created it.
+**Fix:** The first models were copied to `data/models/v1`, and the first design is still in the Git history, so the old and new versions can be compared.
+**Check:** The first hybrid could still be scored on the HI-Medium payments.
+**Learn:** Keep a model together with the version of the code that made it.
+
+## E-016: An empty file broke other tests
+Solved, 2026-12-29, phase 2
+
+**Symptom:** Two test files stopped with `No module named 'conftest'`.
+**Cause:** Adding an empty `tests/__init__.py` changed how Python finds files in that folder.
+**Fix:** Removed it, and imported the shared test code directly.
+**Check:** All tests pass.
+**Learn:** Run every test after a small change, not only the new ones.
+
+## E-017: Zero divided by zero stopped the final test from being saved
+Solved, 2026-12-29, phase 2
+
+**Symptom:** The fresh test ran for 20 minutes and then failed while saving. PostgreSQL rejected `"is_reinvestment": NaN`.
+**Cause:** The new training days contain no reinvestment payments, so their laundering rate was 0 divided by 0. Only the "payment type only" baseline uses this number.
+**Fix:** A payment type never seen in training now has a rate of 0. Results are also written to disk before the database is touched.
+**Check:** A new test covers an unseen payment type. No result was seen before the rerun, and the saved models were identical.
+**Learn:** Save slow work before the step that can fail.

@@ -42,14 +42,21 @@ Each takes about a minute on the development PC. Loading again clears the synthe
 This needs an NVIDIA graphics card for reasonable speed. The trained models are not in this repository.
 
 ```
-uv run python -m ml.features
+uv run python -m ml.catalog
 uv run --group gnn python -m ml.gnn
 uv run --group gnn python -m ml.train
+```
+
+The final test uses a second dataset. Put `HI-Medium_Trans.csv`, `HI-Medium_accounts.csv` and `HI-Medium_Patterns.txt` from the same Kaggle page in `data/raw`, then run:
+
+```
+uv run python -m data_tools.medium
+uv run python -m ml.catalog --root data/medium
 uv run --group gnn python -m ml.evaluate
 uv run --group gnn python -m ml.report
 ```
 
-On two days of simulated payments that the models had not seen, 53.9% of alerts were laundering, and they covered 55.4% of all laundering. The [report](docs/reports/phase2_risk_model.md) has every comparison, the confidence intervals and the limits.
+On 3.45 million simulated payments from a separate dataset that the models had never seen, 59.0% of alerts were laundering, and they covered 62.4% of all laundering. The [report](docs/reports/phase2_risk_model.md) has every comparison, the confidence intervals and the limits.
 
 ## Test
 
@@ -68,6 +75,7 @@ The database must be running. Tests use a separate `spur_test` database. Checks 
 | [decisions.md](docs/decisions.md) | What was chosen, and why |
 | [error.md](docs/error.md) | What went wrong, and how it was fixed |
 | [phase2_risk_model.md](docs/reports/phase2_risk_model.md) | Risk model results and charts |
+| [experiments.md](docs/experiments.md) | Every modelling idea tried, and which won |
 
 ## Data credit
 

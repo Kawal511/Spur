@@ -33,7 +33,7 @@ Banks flag suspicious transactions, but many alerts are false alarms and each on
 |---|---|
 | Dataset chosen and checked | Done |
 | HI-Small files in `data/raw` | Done, all three |
-| HI-Medium files in `data/raw` | Present, but not used (D-029) |
+| HI-Medium files in `data/raw` | Used once, as a fresh final test (D-033) |
 | Backend design and phase plan | Approved |
 | Decision and error logs | Started |
 | Phase 1: database, loader, label lock, synthetic data, tests | Built |
@@ -97,31 +97,33 @@ For each transaction we calculate features from the past only, such as how many 
 
 #### How XGBoost trains
 
-1. **Examples.** It gets 3,248,921 payments from days 1 to 6. Each has 55 numbers describing it, and the answer: laundering or not. Only 2,530 are laundering.
+1. **Examples.** It gets 1,379,551 payments from days 3 to 6. Each has 102 numbers describing it, and the answer: laundering or not. Only 1,800 are laundering. Days 1 and 2 are used only as history, because at the start every account looks new.
 2. **First tree.** A decision tree asks yes-or-no questions, such as "Paid by ACH?" or "Has this sender paid this receiver before?". Each ending adds to or subtracts from the risk score.
 3. **Fix the mistakes.** The next tree is trained on what the earlier trees got wrong. This is called **boosting**. Each tree corrects only 5% of the error, so no single tree dominates.
-4. **Know when to stop.** After each tree, the model is scored on day 7, which it did not train on. When 60 more trees bring no improvement, it stops. Ours kept **361 trees**.
+4. **Know when to stop.** After each tree, the model is scored on day 7, which it did not train on. When 60 more trees bring no improvement, it stops. Ours kept **220 trees**.
 5. **Avoid memorising.** Each tree sees a random 80% of payments and 40% of features, and asks at most 8 questions in a row.
 
-The final score is the sum of all 361 trees. Because it is a sum, we can see how much each feature added, which is where the reasons on each alert come from.
+The final score is the sum of all 220 trees. Because it is a sum, we can see how much each feature added, which is where the reasons on each alert come from.
 
 #### What the GNN adds
 
-XGBoost only knows the numbers we designed. The GNN looks at the last 20 payments of each account, and the last 10 of the accounts on the other side, and learns its own clues. It trained on the laptop's RTX 3050 using 1.9 GB of its memory. The best of four settings took about 11 minutes.
+XGBoost only knows the numbers we designed. The GNN looks at the last 20 payments of each account, and the last 10 of the accounts on the other side, and learns its own clues. It groups payments by partner, so it can tell five payments from one person from one payment each from five people. It trained on the laptop's RTX 3050 using 1.9 GB of its memory. We train it twice with different random starts and average the two.
 
 #### How well it works
 
-On days 9 and 10, which the models had never seen:
+On 3.45 million payments from HI-Medium, a separate dataset the models had never seen:
 
 | Measure | Result | In plain words |
 |---|---|---|
-| Precision | 53.9% | About half of the alerts were really laundering |
-| Recall | 55.4% | It found just over half of the laundering |
+| Precision | 59.0% | About 6 in 10 alerts were really laundering |
+| Recall | 62.4% | It found about 6 in 10 laundering payments |
 | Random picking | 0.1% | How often a random payment is laundering |
 
-**Where it works and fails:** it found 88% of laundering that belongs to a listed pattern, but only 4% of the rest.
+**Where it works and fails:** it found 93% of laundering that belongs to a listed pattern, but only 5% of the rest.
 
-**Did the GNN help?** Yes, a little. PR-AUC rose from 0.545 to 0.568.
+**Did the GNN help?** Yes. PR-AUC rose from 0.645 to 0.679.
+
+**Is this our first model?** No. The first version scored 0.578 on the same payments. [experiments.md](experiments.md) lists everything we tried and why this one won.
 
 ### Step 3: Group alerts into a case (phase 3)
 

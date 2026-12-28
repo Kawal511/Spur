@@ -355,3 +355,71 @@ Accepted, 2026-12-28, phase 2
 **Decision:** Push to the public repository after each good step, with one-line commit messages. The dataset, labels, trained models and passwords are never uploaded. Commits use a private GitHub email address.
 **Also changed:** The automatic tests now use `actions/checkout@v7`. The older v4 depends on an old version of Node.
 **Learn:** Anything pushed to a public repository should be treated as public for good.
+
+## D-033: Use HI-Medium once, as a fresh final test
+Accepted, 2026-12-29, phase 2. Written before any HI-Medium result was seen. Replaces the "HI-Medium: Not used" part of D-029.
+
+**Problem:** We improved the model after seeing the results for days 9 and 10, so those days can no longer give an honest final score.
+**Decision:** Test on days 9 and 10 of HI-Medium, a separate dataset from the same simulator. You approved this as the last step of the improvement plan.
+**Rules, fixed in advance:**
+- Every model, weight and threshold is frozen first, using HI-Small days 1 to 8 only.
+- The first hybrid and the new model score the same payments, and both results are reported whatever they are.
+- Nothing is changed afterwards because of the result.
+- HI-Medium days 1 to 8 are used only as payment history. No model is trained on them.
+- HI-Medium stays in its own folder and never enters the database.
+
+**Known issue:** The alert threshold was set for HI-Small. HI-Medium has more payments per day, so it will raise more than 500 alerts a day.
+**Limit:** It comes from the same simulator, so it shows the model works on new payments, not on a real bank.
+**Learn:** Once you have seen a test, it becomes practice. A new test needs new data.
+
+## D-034: Train from day 3, not day 1
+Accepted, 2026-12-29, phase 2
+
+**Problem:** Days 1 and 2 hold 58% of the training payments but only 29% of the laundering. The data has just begun, so every account looks new and the history features are nearly empty.
+**Decision:** Train on days 3 to 6. Days 1 and 2 are used only as history.
+**Evidence on day 8, two seeds each:** XGBoost rose from 0.629 to 0.644, and the GNN from about 0.610 to 0.626. A separate check with LightGBM saw the same on days 6 and 7.
+**Learn:** More training data is not always better. Rows with misleading inputs teach the wrong lesson.
+
+## D-035: Add habits and owner history, and leave the network snapshots out
+Accepted, 2026-12-29, phase 2
+
+**Problem:** The first 55 features say little about what is normal for an account, and nothing about the owner behind it.
+**Decision:** Add 17 habit features (`ml/habits.py`) and 30 owner features (`ml/owners.py`). `ml/catalog.py` lists every feature in one place.
+**Not used:** the ExSTraQt-style network snapshots (`ml/network.py`). Alone they helped XGBoost by 0.036, but beside the GNN they added nothing (-0.001, interval -0.008 to 0.005).
+**What to be honest about:** Owner features mostly help find hidden laundering lower down the list. Their effect on the overall score is small and not the same every day. Part of their signal looks like a habit of the simulator, and a real bank knows only its own customers' owners.
+**Learn:** Test an idea next to the parts you already have. Something good alone can be useless in the team.
+
+## D-036: Redesign the GNN around people, not payments
+Accepted, 2026-12-29, phase 2
+
+**Problem:** The first GNN could not tell five payments from one person from one payment each from five people, and that difference is what defines several laundering patterns.
+**Decision:** Group an account's recent payments by partner, mark the two accounts being scored so circles are visible, and compare amounts and currencies between linked payments. Average two networks trained with different seeds.
+**Result:** Day 8 PR-AUC for the GNN alone rose from 0.464 to 0.629.
+**Learn:** A model can only learn differences that its design lets it see.
+
+## D-037: Keep XGBoost plus GNN as the final model
+Accepted, 2026-12-29, phase 2. Replaces the model in D-029; the choosing rule from D-025 is the same.
+
+**Compared on day 8:** all three models 0.675, XGBoost + GNN 0.674, both tree models 0.658, LightGBM 0.657, XGBoost 0.650, GNN 0.629.
+**Decision:** XGBoost + GNN. It beat XGBoost by 0.023 (interval 0.010 to 0.038).
+**Why not all three:** adding LightGBM changed the score by 0.002 (interval -0.003 to 0.006), so it could be chance and is not worth a third model.
+**What to be honest about:** Day 8 was used many times to compare ideas, so its scores are a little flattering. D-033 is the fair check.
+**Learn:** Prefer the simpler model when the gain could be luck.
+
+## D-038: The new model passed the fresh test
+Accepted, 2026-12-29, phase 2. The rules were fixed in D-033 before the test.
+
+**Result on 3,452,878 HI-Medium payments:**
+
+| Version | PR-AUC | Precision | Recall |
+|---|---|---|---|
+| First hybrid | 0.578 | 54.6% | 56.4% |
+| New model | 0.679 | 59.0% | 62.4% |
+
+The gain in PR-AUC is 0.101, with an interval of 0.091 to 0.110.
+**Check that the data was fresh:** HI-Medium and HI-Small share no identical payment, and only 19 of about 2 million account numbers.
+**All three models scored slightly higher** (0.684). We keep XGBoost + GNN, because changing the choice after seeing the test would break our own rule.
+**Still weak:** It found 93% of laundering that follows a listed pattern, but only 5% of the rest.
+**One rerun:** The first run failed while saving, before any result was seen (E-017). The models were identical in both runs.
+**The old alerts** stay in the database under their own model version, so the two can be told apart.
+**Learn:** A gain seen while tuning is a hope. A gain on fresh data is a result.
