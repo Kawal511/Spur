@@ -170,3 +170,12 @@ Solved, 2026-12-29, phase 2
 **Fix:** A payment type never seen in training now has a rate of 0. Results are also written to disk before the database is touched.
 **Check:** A new test covers an unseen payment type. No result was seen before the rerun, and the saved models were identical.
 **Learn:** Save slow work before the step that can fail.
+
+## E-018: The first comparison table was incomplete
+Solved, 2026-12-29, phase 2
+
+**Symptom:** While writing `comparison.md`, we found three methods missing from our earlier table: TCEE (77.9), TeMP-TraG (75.9) and MEGA-GNN (74.0). It also compared our by-row score with papers that split by whole days.
+**Cause:** The table was copied mostly from one paper's results, without checking each paper's own tables.
+**Fix:** Every score was checked against the saved papers, the missing methods were added, and our model was scored on both splits.
+**Check:** Our by-day test has 863,900 payments, the same number as in the SALT paper.
+**Learn:** Go to the original source before you compare yourself with others.

@@ -75,6 +75,7 @@ The database must be running. Tests use a separate `spur_test` database. Checks 
 | [decisions.md](docs/decisions.md) | What was chosen, and why |
 | [error.md](docs/error.md) | What went wrong, and how it was fixed |
 | [phase2_risk_model.md](docs/reports/phase2_risk_model.md) | Risk model results and charts |
+| [comparison.md](docs/comparison.md) | Our process and scores next to published methods |
 | [experiments.md](docs/experiments.md) | Every modelling idea tried, and which won |
 
 ## Data credit

@@ -65,28 +65,7 @@ Day 8 gains, each compared with the same model without the idea:
 
 ## What the published papers do
 
-F1 on HI-Small, using the papers' own way of splitting the data:
-
-| Method | F1 (%) | How it works |
-|---|---|---|
-| **Our new hybrid** | **79.4** (75.8 to 82.1) | 102 features with XGBoost, plus the new GNN. Uses only the past |
-| ExSTraQt | 78.9 | Many calculated network features, then XGBoost |
-| FraudGT | 76.4 | A transformer on the payment graph. Another team measured 67.9 |
-| Our first hybrid | 71.7 | 55 features with XGBoost, plus the first GNN |
-| SALT-Trans | 71.6 | A transformer-based model |
-| Multi-GNN | 68.2 | A GNN that reads payments in both directions |
-| Graph features with XGBoost (GFP) | 64.8 | Counts patterns, then XGBoost |
-| PNA | 56.8 | A standard GNN |
-
-**Fair reading: we are level with the best published result, not proven better.** The gap to ExSTraQt is well inside our own range. ExSTraQt also reports 80.9 on a different split. About 15% of the test payments are from day 8, which we used to choose ideas, so our score may be slightly flattering. Without the late days it drops to 68.2. All our scores are in [papers_comparison.json](reports/papers_comparison.json).
-
-**Why our own report shows lower numbers:**
-- **Hindsight.** From their code, ExSTraQt, Multi-GNN and FraudGT also use payments made after the one being scored. A live system cannot. Ours uses only the past.
-- **Easy late days.** Their test includes days 11 to 18, which hold 1,108 payments, 59% of them laundering. Flagging every late payment, with no model at all, already gives an F1 of 48.2%.
-- The published figures are averages over several runs, and ours is one, so small differences mean little.
-- **A different cut-off.** Here the threshold gives the best F1. In our report it gives about 500 alerts a day.
-
-ExSTraQt's code has no licence, so we used its ideas and wrote our own version.
+On the papers' own test, our new hybrid scores F1 81.6 against 80.9 for ExSTraQt, the best published result we found. That is level, not proven better. All methods, scores, sources and limits are in [comparison.md](comparison.md).
 
 ## What still cannot be found
 

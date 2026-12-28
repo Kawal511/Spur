@@ -429,7 +429,7 @@ Accepted, 2026-12-29, phase 2
 
 **Problem:** Published papers test HI-Small differently, so their F1 cannot be compared with our report.
 **Decision:** Score our model their way too, with `ml/papers.py`, and keep it apart from our main result.
-**Result:** F1 79.4 (range 75.8 to 82.1), up from 71.7 for our first hybrid. The best published result we found is ExSTraQt with 78.9, or 80.9 on another split.
-**How to say it honestly:** "Level with the best published result, while using only past payments." Not "the best", because the gap is smaller than our own margin of error and part of the test covers day 8, which we used to choose ideas.
+**Result:** Papers split the data in two ways, so we report both (updated the same day, see E-018). By row, F1 is 79.4 (range 75.8 to 82.1), up from 71.7 for our first hybrid; ExSTraQt has 78.9. By whole days it is 81.6 (range 77.4 to 84.1); ExSTraQt has 80.9. Details are in [comparison.md](comparison.md).
+**How to say it honestly:** "Level with the best published result, while using only past payments." Not "the best", because the gap is smaller than our own margin of error and part of the by-row test covers day 8, which we used to choose ideas.
 **Main result:** Still the HI-Medium test in D-038, because that data was completely new.
 **Learn:** Compare like with like, then say how sure you are.
