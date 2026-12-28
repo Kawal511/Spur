@@ -16,6 +16,7 @@ dependencies = [
 data = ["duckdb==2.0.1"]
 gnn = ["torch"]
 dev = ["httpx2", "pytest", "ruff"]
+experiments = ["igraph==1.0.0"]
 ml = [
     "lightgbm==4.7.0",
     "matplotlib>=3.11.2",
@@ -60,4 +61,4 @@ ignore = ["S101"]
 "ml/report.py" = ["E402", "E501"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["conftest", "data_tools", "ml", "spur"]
+known-first-party = ["conftest", "test_habits", "data_tools", "ml", "spur"]
