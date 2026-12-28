@@ -3,13 +3,16 @@
 Days 9 and 10 are never loaded here. Run ml.gnn first.
 """
 
+import argparse
 import json
 import pickle
 from pathlib import Path
 
 import duckdb
+import lightgbm as lgb
 import numpy as np
 import torch
+import xgboost as xgb
 from sklearn.linear_model import LogisticRegression
 
 from ml import data, gnn, metrics, models
@@ -51,7 +54,7 @@ def blend(parts: list[np.ndarray], weights: list[float]) -> np.ndarray:
 
 
 def fit_blend(parts: list[np.ndarray], y: np.ndarray) -> list[float]:
-    model = LogisticRegression(alpha=1e-3).fit(np.stack(parts, 1), y)
+    model = LogisticRegression(alpha=1e-3, tol=1e-10).fit(np.stack(parts, 1), y)
     return [float(v) for v in model.coef_[0]]
 
 
@@ -59,27 +62,34 @@ def probability(margin: np.ndarray, calibration: list[float]) -> np.ndarray:
     return 1 / (1 + np.exp(-(calibration[0] * margin + calibration[1])))
 
 
-def main() -> None:
+def train_trees(table: data.Table) -> None:
+    """The slow part: three tree models, sized on day 7."""
+    train, tune = table.days(data.TRAIN), table.days(data.TUNE)
+    x, y, x_7, y_7 = table.x[train], table.y[train], table.x[tune], table.y[tune]
+    keep = [models.COLUMN[name] for name in NAMES_WITHOUT_PAYMENT_TYPE]
+    models.train_xgboost(x, y, x_7, y_7, NAMES).save_model(FOLDER / "xgboost.json")
+    models.train_xgboost(x[:, keep], y, x_7[:, keep], y_7, NAMES_WITHOUT_PAYMENT_TYPE).save_model(
+        FOLDER / "xgboost_without_payment_type.json"
+    )
+    models.train_lightgbm(x, y, x_7, y_7, NAMES).save_model(FOLDER / "lightgbm.txt")
+
+
+def choose(table: data.Table) -> None:
     """Weights come from day 7. The choice, calibration and threshold come from day 8.
 
     The hybrid is chosen only if its improvement over XGBoost has an interval above zero.
     """
-    table = data.load_table(period=(1, 8))
-    train, tune, choose = (table.days(p) for p in (data.TRAIN, data.TUNE, data.CHOOSE))
+    train, tune, last = (table.days(p) for p in (data.TRAIN, data.TUNE, data.CHOOSE))
     x, y = table.x[train], table.y[train]
-    late = tune | choose
+    late = tune | last
     x_late, y_late, ids_late = table.x[late], table.y[late], table.ids[late]
-    on_7, on_8 = tune[late], choose[late]
-    del table
+    on_7, on_8 = tune[late], last[late]
 
     keep = [models.COLUMN[name] for name in NAMES_WITHOUT_PAYMENT_TYPE]
-    tuned = (x_late[on_7], y_late[on_7])
     logistic = models.Logistic().fit(x, y)
-    trees = models.train_xgboost(x, y, *tuned, NAMES)
-    light = models.train_lightgbm(x, y, *tuned, NAMES)
-    blind = models.train_xgboost(
-        x[:, keep], y, x_late[on_7][:, keep], y_late[on_7], NAMES_WITHOUT_PAYMENT_TYPE
-    )
+    trees = xgb.Booster(model_file=FOLDER / "xgboost.json")
+    blind = xgb.Booster(model_file=FOLDER / "xgboost_without_payment_type.json")
+    light = lgb.Booster(model_file=FOLDER / "lightgbm.txt")
     rates = {n: float(y[x[:, c] == 1].mean()) for n, c in models.COLUMN.items() if n[:3] == "is_"}
     scores: Scores = {
         "volume": models.volume_score(x_late),
@@ -105,7 +115,7 @@ def main() -> None:
     }
     chosen = "hybrid" if gains["hybrid"]["interval"][0] > 0 else "xgboost"
     margin = scores[chosen][on_8]
-    platt = LogisticRegression(alpha=1e-6).fit(margin[:, None], y_8)
+    platt = LogisticRegression(alpha=1e-6, tol=1e-10).fit(margin[:, None], y_8)
     calibration = [float(platt.coef_[0][0]), float(platt.intercept_[0])]
     choice = {
         "chosen": chosen,
@@ -115,7 +125,7 @@ def main() -> None:
         "alerts_per_day": ALERTS_PER_DAY,
         "payment_type_rates": rates,
         "gain_over_xgboost_day_8": gains,
-        "trees": {"xgboost": trees.num_boosted_rounds(), "lightgbm": light.best_iteration},
+        "trees": {"xgboost": trees.num_boosted_rounds(), "lightgbm": light.num_trees()},
         "pr_auc": {
             name: {
                 "day_7": metrics.pr_auc(y_late[on_7], s[on_7]),
@@ -124,12 +134,18 @@ def main() -> None:
             for name, s in scores.items()
         },
     }  # fmt: skip
-    trees.save_model(FOLDER / "xgboost.json")
-    blind.save_model(FOLDER / "xgboost_without_payment_type.json")
-    light.save_model(FOLDER / "lightgbm.txt")
     (FOLDER / "logistic.pkl").write_bytes(pickle.dumps(logistic))
     (FOLDER / "choice.json").write_text(json.dumps(choice, indent=2), encoding="utf-8")
     print(json.dumps(choice, indent=2))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--choose-only", action="store_true", help="reuse the saved tree models")
+    table = data.load_table(period=(1, 8))
+    if not parser.parse_args().choose_only:
+        train_trees(table)
+    choose(table)
 
 
 if __name__ == "__main__":

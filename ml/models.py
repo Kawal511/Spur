@@ -58,7 +58,7 @@ class Logistic:
     """Logistic regression on log-scaled inputs, with missing values marked."""
 
     def __init__(self) -> None:
-        self.model = LogisticRegression(max_iter=300, alpha=10.0)
+        self.model = LogisticRegression(max_iter=600, alpha=0.1, tol=1e-8)
         self.mean = self.std = np.empty(0)
 
     def _prepare(self, x: np.ndarray) -> np.ndarray:
