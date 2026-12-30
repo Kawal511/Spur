@@ -206,3 +206,13 @@ def test_kappa_ignores_luck() -> None:
     assert judge.kappa([(True, True), (False, False)]) == 1
     assert judge.kappa([(True, True), (True, False), (False, True), (False, False)]) == 0
     assert judge.kappa([(True, True)]) is None and judge.kappa([]) is None
+
+
+def test_an_unfinished_exam_does_not_block_another_one(eval_db: str) -> None:
+    def no_credit(request: Request) -> None:
+        raise NoAccess("no credit")
+
+    for exam in ("stopped", "next"):
+        store.create_exam(exam, ["fake:fixed-rules-1"], eval_db)
+        with pytest.raises(NoAccess):
+            run_exam(exam, lambda _: client(eval_db, Actor(no_credit)), eval_db)

@@ -62,6 +62,7 @@ CREATE TABLE evals.report_scores (
     run_id uuid PRIMARY KEY REFERENCES ops.agent_runs,
     answers jsonb NOT NULL
 );
+DROP INDEX ops.one_open_run_per_case;
 GRANT USAGE ON SCHEMA evals TO spur_app, spur_pipeline;
 GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA evals TO spur_app;
 GRANT UPDATE (run_id, status, attempts) ON evals.tasks TO spur_app;
@@ -70,6 +71,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA evals TO spur_pipeline;
 
 
 def add_tables(db_name: str) -> None:
+    """Several exams may work on the same case, so the rule of one open run is dropped here."""
     with connect("owner", db_name) as conn:
         conn.execute(TABLES)
 

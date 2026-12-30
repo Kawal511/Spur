@@ -126,7 +126,7 @@ def run_exam(
             except ModelBusy as busy:
                 pause = min(LONGEST_PAUSE, max(busy.wait_seconds, 30 * 2**pauses))
                 pauses += 1
-                print(f"Waiting {pause / 60:.0f} min for a usage limit. Work is saved.", flush=True)
+                print(f"Waiting {pause:.0f} s for an AI model. Work is saved.", flush=True)
                 sleep(pause)
                 continue
             except psycopg.OperationalError as problem:
