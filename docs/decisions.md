@@ -675,3 +675,24 @@ Accepted by the owner, 2026-12-30, phase 5
 **Safety:** A spending stop at $4.50, calculated from the logged tokens at list prices. Answers that could not be read are not logged, so real spending is a little higher. Requests are never longer than with Groq, so the agents see the same evidence.
 **Not tested yet:** We have no key, so no real request has been sent to Cerebras.
 **Learn:** Put the spending limit into the code, not into your memory.
+
+## D-062: Tell the judge real rates, and repair small citation slips
+Accepted, 2026-12-31, phase 5, after the first practice exam
+
+**Problem 1:** The agents never escalated a case with a score between 40 and 80%. They read "moderate score" as "looks normal".
+**Decision:** The judge now sees how many past cases in that range were laundering, and must start from that number. Findings may change the result only if they explain the alerted payments.
+
+| Score | Cases on days 7 and 8 | Laundering |
+|---|---|---|
+| Under 20% | 243 | 15 (6%) |
+| 20 to 40% | 111 | 13 (12%) |
+| 40 to 80% | 21 | 14 (67%) |
+| 80% or more | 116 | 115 (99%) |
+
+These are totals from the practice days, never the label of a case.
+
+**Problem 2:** Of the 36 claims that code stopped in a replay, 22 were stopped only because of a slip, for example the "82" in "Italy Bank #82".
+**Decision:** Code now repairs harmless slips. It adds a forgotten payment between two named accounts, reads the name of a list as its payments, knows the alert dates, accepts honest rounding after "about", and cuts opinions such as ", indicating regular business". A repair can never turn a claim into innocent evidence.
+
+**New rule to beat:** "escalate from 40%". On the practice days it was right in 93% of cases, against 75% for "close under 20%, escalate the rest". The agents have little room to improve on it.
+**Learn:** A guard that stops true statements costs as much trust as one that lets false ones through. Measure both.

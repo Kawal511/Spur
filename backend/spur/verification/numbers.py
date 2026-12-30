@@ -43,13 +43,15 @@ GLUED = re.compile(r"(?<=[A-Za-z])(?=\d)")
 POWER = re.compile(r"\b\d+(?:\.\d+)?e\d+\b", re.I)
 
 BOTH_SIDES = re.compile(
-    r"\b(two|2) (accounts|sides|parties|owners|customers|companies|entities)\b", re.I
+    r"\b(two|2) (?:\w+ )?(accounts|sides|parties|owners|customers|companies|entities|businesses)\b",
+    re.I,
 )
 PERCENT = re.compile(r"\s?(%|per ?cent)", re.I)
 HOURS = re.compile(r"[\s-]?(hours?|hrs?|h)\b", re.I)
 DAYS = re.compile(r"[\s-]?(?:quiet )?days?\b", re.I)
 MONEY_BEFORE = re.compile(r"[$€£]\s?$|USD\s?$")
 MONEY_AFTER = re.compile(r"\s?(USD|US dollars?|dollars?)\b", re.I)
+ABOUT = re.compile(r"(?:\b(?:about|around|roughly|approximately)|~)\s?(?:[$€£]|USD)?\s?$", re.I)
 Unit = Literal["percent", "hours", "money", "other"]
 
 
@@ -135,6 +137,15 @@ def fits(stated: float, step: float, allowed: float) -> bool:
     return abs(stated - allowed) <= max(step / 2, abs(allowed) * 0.005) + 1e-9
 
 
+def fits_roughly(found: re.Match[str], text: str, stated: float, allowed: float) -> bool:
+    """After "about", an amount may end in zeros: 4,234 is about 4,200. At most 2% may be lost."""
+    digits = found[1].replace(",", "")
+    zeros = len(digits) - len(digits.rstrip("0"))
+    if found[2] or found[3] or stated < 1000 or not ABOUT.search(text[: found.start()]):
+        return False
+    return abs(stated - allowed) <= min(10**zeros / 2, 0.02 * abs(allowed))
+
+
 def unsupported(text: str, allowed: Allowed) -> list[str]:
     """Return the numbers and dates in the text that the evidence does not contain."""
     problems: list[str] = []
@@ -163,7 +174,10 @@ def unsupported(text: str, allowed: Allowed) -> list[str]:
     text = GLUED.sub(" ", POWER.sub(" ", text))
     for found in NUMBER.finditer(text):
         stated, step, unit = read_number(found, text)
-        if not any(fits(stated, step, number) for number in allowed.choices(unit)):
+        if not any(
+            fits(stated, step, number) or fits_roughly(found, text, stated, number)
+            for number in allowed.choices(unit)
+        ):
             problems.append(found[0].strip())
     for found in WORD.finditer(text):
         percent = PERCENT.match(text[found.end() :])

@@ -35,12 +35,13 @@ def client(db: str, model: Actor, use_cache: bool = True) -> ModelClient:
 
 
 def test_the_draw_is_repeatable_and_practice_never_meets_the_exam() -> None:
-    final = choose_cases(CASES, FINAL, practice=False)
-    assert final == choose_cases(CASES[::-1], FINAL, practice=False)
+    final = choose_cases(CASES, FINAL, "final")
+    assert final == choose_cases(CASES[::-1], FINAL, "final")
     assert len(final) == len({c.case_id for c in final}) == sum(FINAL.per_band.values()) == 150
     assert {c.last_alert_at.day for c in final} == {9, 10}
-    practice = choose_cases(CASES, PRACTICE, practice=True)
-    assert {c.last_alert_at.day for c in practice} <= {7, 8}
+    first, second = (choose_cases(CASES, PRACTICE, name) for name in ("one", "two"))
+    assert {c.last_alert_at.day for c in first + second} <= {7, 8}
+    assert {c.case_id for c in first} != {c.case_id for c in second}
 
 
 def test_attacks_the_detector_never_met_come_first() -> None:

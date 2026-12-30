@@ -137,7 +137,7 @@ def create_exam(exam: str, models: list[str], db_name: str = EVAL_DB) -> int:
     with connect("app", db_name) as conn:
         if conn.execute("SELECT 1 FROM evals.exams WHERE exam = %s", (exam,)).fetchone():
             raise SystemExit(f"The exam {exam} already exists. Continue it, or choose a new name.")
-        cases = choose_cases(all_cases(conn), sizes, practice=not final)
+        cases = choose_cases(all_cases(conn), sizes, exam)
         tasks = all_tasks(cases, sizes, db_name)
         conn.execute(
             "INSERT INTO evals.exams (exam, fingerprint, models, plan) VALUES (%s, %s, %s, %s)",

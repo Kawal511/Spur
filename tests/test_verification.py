@@ -230,3 +230,70 @@ def test_numbers_in_text(text: str, wrong: list[str]) -> None:
     for name, value in facts.items():
         allowed.add_fact(name, value)
     assert unsupported(text, allowed) == wrong
+
+
+@pytest.mark.parametrize(
+    ("written", "kept"),
+    [
+        ("A-1 made 3 payments, indicating regular business", "A-1 made 3 payments"),
+        ("A-1 made 3 payments, which suggests a calm account.", "A-1 made 3 payments"),
+        ("A-1 got $900, showing 91% was kept", "A-1 got $900, showing 91% was kept"),
+        ("Yes, indicating regular business", "Yes, indicating regular business"),
+    ],
+)
+def test_opinions_after_a_fact_are_cut_but_numbers_never(written: str, kept: str) -> None:
+    draft = Draft(claim=written, stance="neutral", evidence=["A-1"], confidence=1)
+    assert draft.claim == kept
+
+
+def test_a_forgotten_payment_between_named_accounts_is_cited(checker: ClaimChecker) -> None:
+    claim = f"{ACCOUNT} paid $12,740 to A-{story.RECEIVER} on 6 September"
+    draft = Draft(claim=claim, stance="innocent", evidence=[ACCOUNT], confidence=0.5)
+    assert checker.check(draft).problem is None
+    assert draft.evidence == [ACCOUNT, f"T-{story.SEND_ON_ID}"]
+    assert draft.stance == "neutral", "a payment added by code must not turn a claim innocent"
+    wrong = claim.replace("12,740", "13,740")
+    assert "13,740" in (problem(checker, wrong, ACCOUNT) or "")
+
+
+def test_the_name_of_a_list_means_its_payments(checker: ClaimChecker) -> None:
+    claim = f"A-1 paid $1,000 to {ACCOUNT}"
+    assert problem(checker, claim, "F2.largest_in") is None
+    assert "No tool returned" in (problem(checker, claim, "F2.smallest_in") or "")
+
+
+def test_known_dates_and_names_need_no_extra_citation(story_db: str) -> None:
+    toolbox = Toolbox(load_snapshot(story.CASE, db_name=story_db))
+    checker = ClaimChecker(
+        [run_tool(toolbox, 1, "customer_profile", {"account": ACCOUNT})], toolbox
+    )
+    assert problem(checker, f"{ACCOUNT} is a customer since 2020-01-01", "F1.owner") is None
+    first = toolbox.data.first_alert_at
+    claim = f"{ACCOUNT} had an owner before the first alert on {first:%Y-%m-%d %H:%M}"
+    assert problem(checker, claim, "F1.owner") is None
+    assert problem(checker, claim.replace("2022-09", "2022-08"), "F1.owner") is not None
+
+
+@pytest.mark.parametrize(
+    ("claim", "fine"),
+    [
+        ("about $4,200 came in", True),
+        ("about $4,000 came in", False),
+        ("$4,200 came in", False),
+        ("about $4,300 came in", False),
+        ("about 38,000 USD came in", False),
+    ],
+)
+def test_about_allows_only_honest_rounding(claim: str, fine: bool) -> None:
+    allowed = Allowed()
+    allowed.add_fact("about_usd_in", 4_234)
+    assert (unsupported(claim, allowed) == []) is fine
+
+
+def test_the_time_between_two_cited_payments_may_be_stated(checker: ClaimChecker) -> None:
+    """Payment n came n hours after the start, and the money left after 18 hours."""
+    paid_in = checker.ledger[2].rows["largest_in"][0]["id"]
+    hours = 18 - int(paid_in[2:])
+    ids = paid_in, f"T-{story.SEND_ON_ID}"
+    assert problem(checker, f"The money left {hours} hours after it came in", *ids) is None
+    assert problem(checker, f"The money left {hours + 5} hours after it came in", *ids) is not None

@@ -23,9 +23,10 @@ PAIRS = [
     ("team", "team without defence"),
     ("team", "team without claim check"),
     ("routed", "team"),
+    ("routed", "escalate from 40%"),
+    ("single agent", "escalate from 40%"),
+    ("team", "escalate from 40%"),
     ("routed", "close under 20%"),
-    ("single agent", "close under 20%"),
-    ("team", "close under 20%"),
 ]
 HEADINGS = {
     "right": "Right decision",

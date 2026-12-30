@@ -25,6 +25,13 @@ NEUTRAL_FACTS = {"payments_just_under_10000_usd", "cash_payments"}
 EARLIER_RELATION = "earlier_payments_between_sides"
 FIXED_HOURS = {"money_trail": (24, 72), "find_relays": (72,)}
 FIXED_AMOUNTS = {"payments_just_under_10000_usd": (9_000, 10_000)}
+OPINION = re.compile(
+    r",\s+(?:and |thus |thereby |which )*(?:is |are )?(?:indicat|suggest|demonstrat|show"
+    r"|imply|impli|reflect|reduc|support|consistent with)[^\d]*$",
+    re.I,
+)
+ALERT_DATE = re.compile(r"(\balerts? (?:on|at|of|from) )(\d{4}-\d\d-\d\d(?: \d\d:\d\d)?)", re.I)
+MAX_EVIDENCE = 8
 WITHIN_TOLERANCE = re.compile(r"\bwithin 10\s?(%|per ?cent)", re.I)
 
 
@@ -43,7 +50,10 @@ class Draft(BaseModel):
     @field_validator("claim")
     @classmethod
     def _plain(cls, claim: str) -> str:
-        return plain_text(claim)
+        """Cut an opinion after the fact, such as ", indicating regular business"."""
+        claim = plain_text(claim)
+        fact = OPINION.sub("", claim)
+        return fact if len(fact) >= 10 else claim
 
 
 class LedgerEntry(BaseModel):
@@ -80,6 +90,8 @@ class ClaimChecker:
     def check(self, draft: Draft) -> Checked:
         """Test in order: the ID was returned, it exists, facts repeat, and numbers match."""
         checked = Checked(draft, {}, Allowed())
+        draft.evidence = self._written_out(draft.evidence)
+        innocent = draft.stance == "innocent" and self._about_behaviour(draft)
         records = [item for item in draft.evidence if RECORD.match(item)]
         for item in draft.evidence:
             if problem := (
@@ -91,21 +103,64 @@ class ClaimChecker:
                 return checked
         for kind in "TAW":
             checked.allowed.add_count(r for r in set(records) if r.startswith(kind))
+        cited = [self.payments[int(item[2:])] for item in set(records) if item.startswith("T")]
+        if len(cited) == 2:
+            gap = abs((cited[0].occurred_at - cited[1].occurred_at).total_seconds()) / 3600
+            checked.allowed.hours.add(round(gap, 1))
         for mentioned in IDS.findall(draft.claim):
             if RECORD.match(mentioned) and mentioned not in self.returned:
                 checked.problem = f"No tool returned {mentioned}"
                 return checked
-        if wrong := unsupported(draft.claim, checked.allowed):
+        text = ALERT_DATE.sub(self._without_known_date, draft.claim)
+        if unsupported(text, checked.allowed):
+            self._cite_payments_between(checked)
+        if wrong := unsupported(text, checked.allowed):
             checked.problem = f"Not in the cited evidence: {', '.join(wrong)}"
         elif self._mixes_measures(checked):
             checked.problem = "The percentage and the amount do not measure the same money"
         elif owner := self._other_account(checked):
             checked.problem = f"The cited numbers belong to {owner}, which the claim does not name"
-        elif self._says_nothing(checked) or (
-            draft.stance == "innocent" and not self._about_behaviour(draft)
-        ):
+        elif self._says_nothing(checked) or (draft.stance == "innocent" and not innocent):
             draft.stance = "neutral"
         return checked
+
+    def _written_out(self, evidence: list[str]) -> list[str]:
+        """Replace the name of a list, such as F4.largest_in, by the payments in that list."""
+        result: list[str] = []
+        for item in evidence:
+            match = FACT.match(item)
+            entry = self.ledger.get(int(match[1])) if match else None
+            rows = entry.rows.get(match[2]) if entry and match[2] not in entry.facts else None
+            if isinstance(rows, list) and rows and all("id" in row for row in rows):
+                result += [row["id"] for row in rows]
+            else:
+                result.append(item)
+        return list(dict.fromkeys(result))[:MAX_EVIDENCE]
+
+    def _without_known_date(self, found: re.Match[str]) -> str:
+        """The dates of the first and last alert are known to everyone, so they need no citation."""
+        known = (self.toolbox.data.first_alert_at, self.toolbox.data.last_alert_at)
+        shown = any(f"{day:%Y-%m-%d %H:%M}".startswith(found[2]) for day in known)
+        return found[1] if shown else found[0]
+
+    def _cite_payments_between(self, checked: Checked) -> None:
+        """Add the payments between the accounts that a claim names, if a tool returned them.
+
+        Agents often describe such a payment and forget its ID. The second check then sees it too.
+        """
+        draft, named = checked.draft, set(ACCOUNT.findall(checked.draft.claim))
+        between = [
+            f"T-{p.transaction_id}"
+            for p in self.payments.values()
+            if p.from_account_id != p.to_account_id
+            and {f"A-{p.from_account_id}", f"A-{p.to_account_id}"} <= named
+        ]
+        missing = [i for i in between if i in self.returned and i not in draft.evidence]
+        if len(draft.evidence) + len(missing) > MAX_EVIDENCE:
+            return
+        for item in missing:
+            self._check_record(item, checked.allowed)
+        draft.evidence = [*draft.evidence, *missing]
 
     def _mixes_measures(self, checked: Checked) -> bool:
         """A percentage from a trail or relay may stand only beside amounts of the same one."""
@@ -143,7 +198,11 @@ class ClaimChecker:
         Facts since the alert describe the alerted payments, so they cannot vouch for themselves.
         """
         cited = [match for item in draft.evidence if (match := FACT.match(item))]
-        facts = [(self.ledger[int(match[1])].tool, match[2]) for match in cited]
+        facts = [
+            (self.ledger[int(match[1])].tool, match[2])
+            for match in cited
+            if int(match[1]) in self.ledger
+        ]
         if facts and all(name.endswith("_since") for _, name in facts):
             return False
         return any(item.startswith("T-") for item in draft.evidence) or any(
@@ -183,6 +242,10 @@ class ClaimChecker:
             return f"{item} gave a different value when calculated again"
         checked.values[item] = value
         checked.allowed.add_fact(match[2], value)
+        if entry.tool == "customer_profile":
+            for text in entry.facts.values():
+                if isinstance(text, str):
+                    checked.allowed.add_text(text)
         checked.allowed.hours.update(FIXED_HOURS.get(entry.tool, ()))
         checked.allowed.numbers.update(FIXED_AMOUNTS.get(match[2], ()))
         if entry.tool == "find_relays" and WITHIN_TOLERANCE.search(checked.draft.claim):

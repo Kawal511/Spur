@@ -41,6 +41,7 @@ def risk_rules() -> dict[str, Callable[[Case], str]]:
     """Competitors without AI."""
     return {
         "follow the score": lambda c: "escalate" if c.risk >= 0.5 else "close",
+        "escalate from 40%": lambda c: "escalate" if c.risk >= 0.4 else "close",
         "close under 20%": lambda c: "close" if c.risk < 0.2 else "escalate",
         "several alerts": lambda c: "escalate" if c.alerts > 1 else "close",
         "escalate everything": lambda c: "escalate",

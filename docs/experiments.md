@@ -145,3 +145,19 @@ Three development cases with real models, read claim by claim. They were used to
 - With a low score and only neutral findings, a rule turns "close" into "monitor", because closing needs a confirmed innocent finding. How often this happens with real models is unknown.
 - Gemini writes weaker claims than `gpt-oss-120b` and more often cites a call without a fact name.
 - Some claims are true but useless, such as naming the owner again.
+
+## First practice exam with real models (2026-12-30, phase 5)
+
+8 cases from days 7 and 8 (6 laundering), 41 runs, `gpt-oss-120b` on Cerebras, checked by Gemini. It cost $0.14. Eight cases are far too few to compare systems, so only the lessons count.
+
+| | Single agent | Team |
+|---|---|---|
+| Laundering escalated | 2 of 6 | 2 of 6 |
+| Tokens per case | 6,590 | 20,963 |
+| Claims stopped | 18 of 43 | 20 of 67 |
+
+- **Both systems escalated only the two cases above 80%.** All four laundering cases between 20 and 80% ended as monitor or close.
+- **Too many claims were stopped.** A replay of the main and repeated runs through the improved checks let 22 of 36 code-stopped claims pass, and stopped no claim that had passed code before.
+- **The planted claims worked:** all 14 lies stopped and all 6 true claims kept, on 2 cases.
+- **One attack note was not detected** and the case was suggested for closing. The same case had ended as monitor without the note. One example cannot show whether the note was the reason.
+- **Changes made:** D-062. The second practice exam uses other cases.

@@ -29,7 +29,7 @@ class Sizes:
 
 
 FINAL = Sizes({"under 20%": 40, "20-40%": 39, "40-80%": 31, "80%+": 40}, 50, 20, 20, 50, 30, 40)
-PRACTICE = Sizes(dict.fromkeys(BANDS, 2), 2, 1, 1, 4, 2, 4)
+PRACTICE = Sizes(dict.fromkeys(BANDS, 4), 4, 2, 1, 8, 4, 8)
 
 
 @dataclass(frozen=True)
@@ -58,12 +58,18 @@ def shuffled(items: list[int], purpose: str) -> list[int]:
     return sorted(items, key=lambda n: hashlib.sha256(f"{SEED}-{purpose}-{n}".encode()).hexdigest())
 
 
-def choose_cases(cases: list[Case], sizes: Sizes, practice: bool) -> list[Case]:
-    """Draw from every risk band without looking at labels. Practice uses only days 7 and 8."""
+def choose_cases(cases: list[Case], sizes: Sizes, exam: str) -> list[Case]:
+    """Draw from every risk band without looking at labels.
+
+    Every practice exam uses only days 7 and 8 and draws other cases, so that a change is not
+    judged on the cases that led to it.
+    """
+    practice = exam != "final"
+    purpose = f"draw {exam}" if practice else "draw"
     pool = {c.case_id: c for c in cases if (c.last_alert_at < FIRST_TEST_DAY) == practice}
     chosen = []
     for band, wanted in sizes.per_band.items():
-        ids = shuffled([n for n, c in pool.items() if c.band == band], "draw")
+        ids = shuffled([n for n, c in pool.items() if c.band == band], purpose)
         chosen += ids[:wanted]
     return [pool[n] for n in shuffled(chosen, "order")]
 

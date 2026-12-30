@@ -41,6 +41,7 @@ MAX_EXTRA_CALLS = 6
 MAX_TOKENS = 40_000
 NEVER_CLOSE_FROM = 0.8
 CLOSE_WITHOUT_PROOF_BELOW = 0.2
+PAST_CASES = ((0.2, 6), (0.4, 12), (0.8, 67), (1.01, 99))
 OUTCOME_STATUS = {"close": "closed", "monitor": "monitoring", "escalate": "escalated"}
 
 TOOL_MESSAGES = {
@@ -80,13 +81,9 @@ class RunState(TypedDict, total=False):
 
 
 def risk_view(highest: float) -> dict[str, Any]:
-    """Say what the score means. The bands were compared with past alerts, see D-055."""
-    if highest >= 0.8:
-        meaning = "On past alerts, scores this high were almost always right."
-    elif highest >= 0.4:
-        meaning = "On past alerts, scores in this range were right about as often as not, or more."
-    else:
-        meaning = "On past alerts, most scores this low were false alarms, but not all."
+    """Say how many past cases with such a score were laundering (days 7 and 8, see D-062)."""
+    share = next(share for limit, share in PAST_CASES if highest < limit)
+    meaning = f"Of 100 past cases with a score in this range, about {share} were laundering."
     return {"risk_percent": round(100 * highest, 1), "risk_meaning": meaning}
 
 

@@ -286,3 +286,19 @@ Solved, 2026-12-30, phase 5
 **Found by:** A small watchdog that printed what each thread was doing during the stop. It pointed at the limiter at once.
 **Fix:** The fake model has practically no limit now. 41 exam tasks take 74 seconds.
 **Learn:** Do not guess where a program waits. Ask it.
+
+## E-031: An unfinished exam blocked the next one
+Solved, 2026-12-30, phase 5
+
+**Symptom:** The first exam with Cerebras stopped at once with a "duplicate key" error.
+**Cause:** The database allows one open investigation per case. That is right for analysts, but two exams may use the same case.
+**Fix:** The exam database does not have this rule. A test now runs two unfinished exams on one case.
+**Learn:** A copy of a system also copies its rules. Check which of them still make sense.
+
+## E-032: An invented evidence number stopped a whole run
+Solved, 2026-12-31, phase 5, never released
+
+**Symptom:** While repairing citations (D-062), a claim that cited "F99.senders" crashed the check instead of being rejected.
+**Cause:** The new code looked up the evidence number before checking that it exists.
+**Found by:** The attack tests, before the change was saved.
+**Learn:** Tests against an attacker also catch honest mistakes.
