@@ -1,12 +1,14 @@
 """A small hand-made dataset, loaded into a separate spur_test database."""
 
 from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
 import pytest
 from psycopg import errors
 
+import story
 from data_tools import load, synthetic
 from spur.db import setup
 from spur.db.connection import connect
@@ -46,15 +48,37 @@ def write_dataset(folder: Path, transactions: list[str], pattern_rows: list[str]
     return data
 
 
+@contextmanager
+def temporary_database(name: str) -> Iterator[str]:
+    """Create an empty database with every table and role, and drop it afterwards."""
+    with connect("owner", autocommit=True) as conn:
+        conn.execute(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)")
+        conn.execute(f"CREATE DATABASE {name}")
+    setup.main(name)
+    yield name
+    with connect("owner", autocommit=True) as conn:
+        conn.execute(f"DROP DATABASE {name} WITH (FORCE)")
+
+
 @pytest.fixture(scope="session")
 def test_db() -> Iterator[str]:
-    with connect("owner", autocommit=True) as conn:
-        conn.execute(f"DROP DATABASE IF EXISTS {TEST_DB} WITH (FORCE)")
-        conn.execute(f"CREATE DATABASE {TEST_DB}")
-    setup.main(TEST_DB)
-    yield TEST_DB
-    with connect("owner", autocommit=True) as conn:
-        conn.execute(f"DROP DATABASE {TEST_DB} WITH (FORCE)")
+    with temporary_database(TEST_DB) as name:
+        yield name
+
+
+@pytest.fixture(scope="session")
+def story_db() -> Iterator[str]:
+    """The example case from the specification, in a database of its own."""
+    with temporary_database("spur_story_test") as name:
+        story.create(name)
+        yield name
+
+
+@pytest.fixture
+def story_case(story_db: str) -> Iterator[int]:
+    """The case number, with everything that a test did to the case removed afterwards."""
+    yield story.CASE
+    story.reset(story_db)
 
 
 @pytest.fixture(scope="session")

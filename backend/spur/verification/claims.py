@@ -1,0 +1,122 @@
+"""Check claims against the ledger with plain code, before any model gives an opinion."""
+
+import re
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+from spur.tools.toolbox import Toolbox, ToolError, Value
+from spur.verification.numbers import IDS, Allowed, unsupported
+
+RECORD = re.compile(r"^[TAW]-\d+$")
+FACT = re.compile(r"^F(\d+)\.(\w+)$")
+KINDS = {"T": "transaction", "A": "account", "W": "watchlist", "F": "fact"}
+FIXED_NUMBERS = {"money_trail": 24}
+
+
+class Draft(BaseModel):
+    """A claim as the agent wrote it, before any check."""
+
+    claim: str = Field(min_length=10, max_length=300)
+    stance: Literal["suspicious", "innocent", "neutral"]
+    evidence: list[str] = Field(
+        min_length=1,
+        max_length=8,
+        description="IDs copied exactly from the evidence, such as F2.senders, T-123 or A-45",
+    )
+    confidence: float = Field(ge=0, le=1)
+
+
+class LedgerEntry(BaseModel):
+    """One tool call that really happened, and what it returned."""
+
+    number: int
+    tool: str
+    inputs: dict[str, Any]
+    facts: dict[str, Value]
+    records: list[str]
+    rows: dict[str, Any]
+
+
+@dataclass
+class Checked:
+    draft: Draft
+    values: dict[str, Value]
+    allowed: Allowed
+    problem: str | None = None
+
+
+class ClaimChecker:
+    """Uses freshly loaded data, so a changed or invented record is noticed."""
+
+    def __init__(self, ledger: list[LedgerEntry], toolbox: Toolbox) -> None:
+        self.ledger = {entry.number: entry for entry in ledger}
+        self.returned = {record for entry in ledger for record in entry.records}
+        self.toolbox = toolbox
+        self.payments = {p.transaction_id: p for p in toolbox.data.payments}
+        self.watchlist = {entry.watchlist_id for entry in toolbox.data.watchlist}
+        self._repeated: dict[int, dict[str, Value]] = {}
+
+    def check(self, draft: Draft) -> Checked:
+        """Test in order: the ID was returned, it exists, facts repeat, and numbers match."""
+        checked = Checked(draft, {}, Allowed())
+        records = [item for item in draft.evidence if RECORD.match(item)]
+        for item in draft.evidence:
+            if problem := (
+                self._check_record(item, checked.allowed)
+                if RECORD.match(item)
+                else self._check_fact(item, checked)
+            ):
+                checked.problem = problem
+                return checked
+        for kind in "TAW":
+            checked.allowed.add_count(r for r in set(records) if r.startswith(kind))
+        for mentioned in IDS.findall(draft.claim):
+            if RECORD.match(mentioned) and mentioned not in self.returned:
+                checked.problem = f"No tool returned {mentioned}"
+                return checked
+        if wrong := unsupported(draft.claim, checked.allowed):
+            checked.problem = f"Not in the cited evidence: {', '.join(wrong)}"
+        return checked
+
+    def _check_record(self, item: str, allowed: Allowed) -> str | None:
+        if item not in self.returned:
+            return f"No tool returned {item}"
+        number = int(item[2:])
+        if item[0] == "T":
+            payment = self.payments.get(number)
+            if payment is None:
+                return f"{item} does not exist in the data"
+            allowed.add_payment(payment)
+            if alert := self.toolbox.data.alerts.get(number):
+                allowed.add_value(round(100 * alert.score, 1))
+        elif item[0] == "A" and number not in self.toolbox.data.accounts:
+            return f"{item} does not exist in the data"
+        elif item[0] == "W" and number not in self.watchlist:
+            return f"{item} does not exist in the data"
+        return None
+
+    def _check_fact(self, item: str, checked: Checked) -> str | None:
+        """Calculate the fact again from the data and compare it with the ledger."""
+        match = FACT.match(item)
+        entry = self.ledger.get(int(match[1])) if match else None
+        if match is None or entry is None or match[2] not in entry.facts:
+            return f"No tool returned {item[:60]}"
+        if entry.number not in self._repeated:
+            try:
+                self._repeated[entry.number] = self.toolbox.run(entry.tool, entry.inputs).facts
+            except ToolError:
+                self._repeated[entry.number] = {}
+        value = entry.facts[match[2]]
+        if self._repeated[entry.number].get(match[2]) != value:
+            return f"{item} gave a different value when calculated again"
+        checked.values[item] = value
+        checked.allowed.add_value(value)
+        if entry.tool in FIXED_NUMBERS:
+            checked.allowed.numbers.add(FIXED_NUMBERS[entry.tool])
+        return None
+
+
+def evidence_items(ids: list[str]) -> list[dict[str, str]]:
+    return [{"type": KINDS[item[0]], "id": item} for item in ids if item[:1] in KINDS]
