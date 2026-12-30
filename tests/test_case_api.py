@@ -54,7 +54,16 @@ def test_real_password_settings() -> None:
 
 
 def test_nothing_is_visible_without_signing_in(db: str) -> None:
-    paths = ["", "/graph", "/transactions", "/findings", "/audit", "/events"]
+    paths = [
+        "",
+        "/graph",
+        "/transactions",
+        "/findings",
+        "/audit",
+        "/events",
+        "/guide",
+        "/questions",
+    ]
     for url in ["/cases", "/users", "/auth/me", *(CASE_URL + path for path in paths)]:
         assert browser().get(url).status_code == 401, url
     assert browser().post(f"{CASE_URL}/investigate").status_code == 401
@@ -146,8 +155,10 @@ def test_the_whole_flow_through_the_api(db: str) -> None:
     case = client.get(CASE_URL).json()
     assert case["status"] == "awaiting_review" and case["report"]["is_draft"]
     assert case["report"]["written_by"] == "AI agent"
-    assert case["models"] == ["fake:fixed-rules-1"] and case["usage"]["model_calls"] == 4
+    assert case["models"] == ["fake:fixed-rules-1"] and case["usage"]["model_calls"] == 7
+    assert case["system"] == "team"
     findings = client.get(f"{CASE_URL}/findings").json()
+    assert {item["agent"] for item in findings} >= {"money trail", "defence"}
     assert findings and all(item["evidence"] for item in findings)
     assert client.post(f"{CASE_URL}/decision", json={"action": "approve"}).status_code == 422
     assert client.post(f"{CASE_URL}/decision", json=approve).status_code == 202
@@ -159,6 +170,11 @@ def test_the_whole_flow_through_the_api(db: str) -> None:
     decision = next(event for event in history if event["kind"] == "decision")
     assert decision["username"] == "the-analyst"
     assert decision["detail"]["reason"] == "The evidence is clear"
+
+
+def test_only_known_systems_can_be_chosen(db: str) -> None:
+    client = signed_in("analyst")
+    assert client.post(f"{CASE_URL}/investigate", json={"system": "robot"}).status_code == 422
 
 
 def test_payments_stop_at_the_cut_off(db: str) -> None:
@@ -175,8 +191,9 @@ def test_payments_stop_at_the_cut_off(db: str) -> None:
 
 def test_live_progress_and_reconnecting(db: str) -> None:
     client = signed_in("analyst")
-    client.post(f"{CASE_URL}/investigate")
+    client.post(f"{CASE_URL}/investigate", json={"system": "single"})
     work(db)
+    assert client.get(CASE_URL).json()["system"] == "single"
     text = client.get(f"{CASE_URL}/events").text
     assert text.count("event: step") == 6 and text.count("event: finished") == 1
     ids = [int(line[4:]) for line in text.splitlines() if line.startswith("id: ")]
@@ -188,7 +205,16 @@ def test_labels_never_appear_in_any_answer(db: str) -> None:
     client = signed_in("analyst")
     client.post(f"{CASE_URL}/investigate")
     work(db)
-    for path in ["", "/graph", "/transactions", "/findings", "/audit", "/events"]:
+    for path in [
+        "",
+        "/graph",
+        "/transactions",
+        "/findings",
+        "/audit",
+        "/events",
+        "/guide",
+        "/questions",
+    ]:
         text = client.get(CASE_URL + path).text.lower()
         assert not any(word in text for word in ("is_laundering", "ground_truth", "scheme"))
 

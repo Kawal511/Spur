@@ -6,13 +6,15 @@ from fastapi import FastAPI, Request, Response, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from spur.api import access, cases
+from spur.api import access, cases, guide, questions
 from spur.db.connection import connect
 
 logger = logging.getLogger("spur.api")
 app = FastAPI(title="Spur", description="Multi-Agent AML Investigation Platform")
 app.include_router(access.router)
 app.include_router(cases.router)
+app.include_router(questions.router)
+app.include_router(guide.router)
 
 
 class Health(BaseModel):

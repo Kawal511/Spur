@@ -1,5 +1,6 @@
 """A small hand-made dataset, loaded into a separate spur_test database."""
 
+import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -13,7 +14,8 @@ from data_tools import load, synthetic
 from spur.db import setup
 from spur.db.connection import connect
 
-TEST_DB = "spur_test"
+SUFFIX = os.environ.get("SPUR_TEST_SUFFIX", "")
+TEST_DB = f"spur_test{SUFFIX}"
 
 ACCOUNTS = """\
 Bank Name,Bank ID,Account Number,Entity ID,Entity Name
@@ -69,7 +71,7 @@ def test_db() -> Iterator[str]:
 @pytest.fixture(scope="session")
 def story_db() -> Iterator[str]:
     """The example case from the specification, in a database of its own."""
-    with temporary_database("spur_story_test") as name:
+    with temporary_database(f"spur_story_test{SUFFIX}") as name:
         story.create(name)
         yield name
 

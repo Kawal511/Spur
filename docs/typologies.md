@@ -16,7 +16,7 @@ Our data is a list of bank payments, so it mostly shows layering.
 
 The dataset names eight shapes. We checked all 134 cases from days 7 and 8 that contain one.
 
-| Shape | How it works | Named by our tool today | With the new relay check |
+| Shape | How it works | Named by our tool before phase 4 | With the new relay check |
 |---|---|---|---|
 | Fan-out | One account pays many | 1 of 5 | 1 of 5 |
 | Fan-in | Many accounts pay one | 4 of 6 | 0 of 6 |
@@ -27,10 +27,10 @@ The dataset names eight shapes. We checked all 134 cases from days 7 and 8 that 
 | Stack | Money passes through layers of accounts | 0 of 70 | 65 of 70 |
 | Bipartite | A set of accounts pays another set | 0 of 32 | 3 of 32 |
 
-- "Named today" means that the tool gave the right name. "Relay" means only that similar money was seen going in and out, not that the full shape was named.
+- "Named" means that the tool gave the right name. "Relay" means only that similar money was seen going in and out, not that the full shape was named.
 - **Relay check:** an account receives money and sends on a similar amount (within 10%) within 72 hours. It fires in 88 of 157 laundering cases and in 27 of 334 normal cases.
 - **It does not help with low scores.** In cases where the risk score is under 40%, it fires in 1 of 28 laundering cases and 24 of 326 normal ones.
-- **Cycles:** the tool has a fault (E-025). A better search finds 3 of the 9 full loops, and no normal case has a loop of three or more payments.
+- **Cycles:** the tool had a fault (E-025). The repaired search finds 3 of the 9 full loops, and no normal case has a loop of three or more payments.
 - **Bipartite cannot be seen as a shape.** Most of these schemes are separate pairs of accounts with no payment linking them. Only the risk score can point to them.
 - These settings were chosen on these same cases, so the numbers are hopeful. Phase 5 must measure them on other cases.
 
@@ -74,12 +74,12 @@ We tested common signs on 2.3 million payments from days 3 to 8, leaving out pay
 | First payment after three quiet days | 24,123 | 215 | 7.2 |
 
 - **Structuring is not simulated.** Payments just above $10,000 are more suspicious than payments just below, so "just under the limit" means nothing here. An agent that has read about it would call it suspicious anyway, and be wrong.
-- **Quiet accounts** are the only sign here that stands out. Among bank transfers (ACH) alone it falls to 2.4 times.
+- **Quiet accounts** stand out among all payments, but only 2.4 times among bank transfers (ACH). Among alerts the sign is useless: 14% of normal cases have it and 11% of laundering cases (D-056).
 
-## What the agents get in phase 4
+## What the agents got in phase 4
 
 1. **A relay check**, and a repaired loop check that also looks at payments before the alert.
-2. **Three more facts:** days of silence before the payment, share of cash compared with the sector, and payments just under a limit. The last one is always neutral.
+2. **More facts:** earlier payments between the two sides, days of silence, and the numbers of cash payments and of payments just under a limit. The last two are always neutral.
 3. **A methods guide:** one short card per method, saved in the repository with a link to its official source. Code picks the cards that fit the evidence, so prompts stay short.
 4. **A "cannot be seen" list** in every report.
 
@@ -107,4 +107,5 @@ Read in part:
 - [A review of 105 reports on laundering methods](https://link.springer.com/article/10.1007/s11292-024-09623-y)
 - [AMLworld, the paper behind our data](https://arxiv.org/pdf/2306.16424)
 - [Asia/Pacific Group: list of methods](https://apgml.org/typologies/introduction-apg-typologies), search extract only
-- Loan-back and round-tripping: [CAMS exam notes](https://amlcertprep.com/blog/aml-red-flags-and-typologies), search extract only. Replace it with an official source before writing those cards.
+- Round-tripping: [speech of the Monetary Authority of Singapore, 2018](https://www.mas.gov.sg/news/speeches/2018/speech-at-the-amlcft-industry-partnership-dialogues)
+- Loan-back: [CAMS exam notes](https://amlcertprep.com/blog/aml-red-flags-and-typologies), search extract only. There is no card for it, because our data cannot show it.

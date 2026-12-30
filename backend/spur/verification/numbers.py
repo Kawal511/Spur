@@ -10,6 +10,7 @@ from spur.tools.snapshot import Payment
 
 IDS = re.compile(r"\b[TAW]-\d+\b|\bF\d+\.\w+")
 ISO_DATE = re.compile(r"\b\d{4}-(\d{2})-(\d{2})\b")
+ISO_FULL = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 MONTHS = (
     "january february march april may june july august september october november december"
 ).split()
@@ -32,12 +33,21 @@ WORDS = {
         start=2,
     )
 }
+WORDS |= {
+    word: 10 * n
+    for n, word in enumerate("thirty forty fifty sixty seventy eighty ninety".split(), 3)
+}
 WORD = re.compile(rf"\b({'|'.join(WORDS)})\b", re.I)
+ROUGH = re.compile(r"\b(half|dozens?|hundreds?|thousands?|millions?|billions?)\b", re.I)
+GLUED = re.compile(r"(?<=[A-Za-z])(?=\d)")
+POWER = re.compile(r"\b\d+(?:\.\d+)?e\d+\b", re.I)
 
-BOTH_SIDES = re.compile(r"\b(two|2) (accounts|sides|parties|owners|customers|companies)\b", re.I)
+BOTH_SIDES = re.compile(
+    r"\b(two|2) (accounts|sides|parties|owners|customers|companies|entities)\b", re.I
+)
 PERCENT = re.compile(r"\s?(%|per ?cent)", re.I)
 HOURS = re.compile(r"[\s-]?(hours?|hrs?|h)\b", re.I)
-DAYS = re.compile(r"[\s-]?days?\b", re.I)
+DAYS = re.compile(r"[\s-]?(?:quiet )?days?\b", re.I)
 MONEY_BEFORE = re.compile(r"[$€£]\s?$|USD\s?$")
 MONEY_AFTER = re.compile(r"\s?(USD|US dollars?|dollars?)\b", re.I)
 Unit = Literal["percent", "hours", "money", "other"]
@@ -61,18 +71,20 @@ class Allowed:
     times: set[tuple[int, int]] = field(default_factory=set)
 
     def add_fact(self, name: str, value: int | float | str) -> None:
-        """The name of a fact says what its number measures."""
+        """The name of a fact says what its number measures. Days become hours."""
         if isinstance(value, str):
             self.add_text(value)
         elif "percent" in name:
             self.percents.add(value)
         elif "hours" in name:
             self.hours.add(value)
+        elif "days" in name:
+            self.hours.add(value * 24.0)
         else:
             self.numbers.add(value)
 
     def add_text(self, value: str) -> None:
-        text = self._take_dates(IDS.sub(" ", value))
+        text = GLUED.sub(" ", self._take_dates(IDS.sub(" ", value)))
         for found in NUMBER.finditer(text):
             number, _, unit = read_number(found, text)
             target = {"percent": self.percents, "hours": self.hours}.get(unit, self.numbers)
@@ -92,6 +104,7 @@ class Allowed:
         self.numbers.add(len(list(items)))
 
     def _take_dates(self, text: str) -> str:
+        self.numbers.update(float(date[:4]) for date in ISO_FULL.findall(text))
         self.dates.update((int(m), int(d)) for m, d in ISO_DATE.findall(text))
         self.times.update((int(h), int(m)) for h, m in CLOCK.findall(text))
         return CLOCK.sub(" ", ISO_DATE.sub(" ", text))
@@ -146,12 +159,19 @@ def unsupported(text: str, allowed: Allowed) -> list[str]:
         if (int(hour), int(minute)) not in allowed.times:
             problems.append(f"{hour}:{minute}")
     text = CLOCK.sub(" ", text)
+    problems += POWER.findall(text)
+    text = GLUED.sub(" ", POWER.sub(" ", text))
     for found in NUMBER.finditer(text):
         stated, step, unit = read_number(found, text)
         if not any(fits(stated, step, number) for number in allowed.choices(unit)):
             problems.append(found[0].strip())
     for found in WORD.finditer(text):
-        if WORDS[found[1].lower()] not in allowed.numbers:
+        percent = PERCENT.match(text[found.end() :])
+        if WORDS[found[1].lower()] not in (allowed.percents if percent else allowed.numbers):
+            problems.append(found[1])
+    for found in ROUGH.finditer(NUMBER.sub(" ", text)):
+        near_half = found[1].lower() == "half" and any(fits(50, 1, p) for p in allowed.percents)
+        if not near_half:
             problems.append(found[1])
     return problems
 

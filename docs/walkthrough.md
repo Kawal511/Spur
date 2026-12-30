@@ -39,6 +39,7 @@ Banks flag suspicious transactions, but many alerts are false alarms and each on
 | Phase 1: database, loader, label lock, synthetic data, tests | Built |
 | Phase 2: risk model, alerts and [report](reports/phase2_risk_model.md) | Built |
 | Phase 3: cases, tools, one agent, verifier, approval, API and login | Built, and tried on a few real cases |
+| Phase 4: agent team, router, ask-the-case, defence against hidden instructions | Built, and tried on three real cases |
 | Phases 4 to 7 | Not started |
 
 ## 3. The data
@@ -145,30 +146,34 @@ In our data, 1,976 alerts became 1,053 cases, and 845 of them hold just one aler
 
 ### Step 5: The agents work (phases 3 and 4)
 
-**Built in phase 3:** one agent does the whole investigation. It can use six tools, and each answer is saved as numbered evidence:
+**Built in phase 3:** one agent does the whole investigation. It can use seven tools, and each answer is saved as numbered evidence:
 
 | Tool | Question it answers |
 |---|---|
 | `account_history` | Is this account behaving differently from before? |
 | `list_payments` | What are its newest or largest payments? |
 | `money_trail` | How much of the money left within 24 hours, and to whom? |
+| `find_relays` | Did an account pass on a similar amount within three days? (phase 4) |
 | `find_patterns` | Do the alerts form a known shape, such as fan-in or a cycle? |
 | `customer_profile` | What kind of business is this? |
 | `check_watchlist` | Is an owner's name on the watchlist? |
 
-**Planned for phase 4:** the full team below.
+**Built in phase 4:** the full team below.
 
-A router made of plain rules picks the path. A simple case goes to one triage agent. A complex case, like ours, goes to the full team:
+A router made of plain rules picks the path. One alert with a clear score goes to the single agent. A complex case, like ours, goes to the team:
 
 | Agent | What it does for our case |
 |---|---|
-| Planner | Decides which specialists are needed |
+| Planner | Asks each specialist one question, and orders more tool calls if needed |
 | Money trail | Follows the money from the 14 senders to X, then to Y |
 | Behaviour | Checks whether this is unusual for X |
-| Customer profile | Checks whether it fits X's type of business |
-| Pattern | Finds a "fan-in" shape |
-| Watchlist | Checks the names against the watchlist |
+| Customer | Checks whether it fits X's type of business, the watchlist, and the "fan-in" shape |
 | Defence | Argues the innocent side, such as customers paying invoices |
+| Judge | Weighs both sides and writes the draft. It may send the case back once with an open question |
+
+The three specialists work at the same time. The clearest signs, such as money that is passed on, are written down by code, so nobody can overlook them (D-056).
+
+**Ask the case:** after the investigation, the analyst can ask a question. The answer uses only the stored evidence, and says so when the evidence has no answer.
 
 **Why a defence agent?** Agents told to look for crime tend to find it everywhere. Phase 5 measures whether this one really helps.
 
@@ -183,7 +188,7 @@ Suppose an agent says "91% of the money left within 6 hours" and cites some tran
 
 A claim that fails is removed from the report and saved with the reason.
 
-**How code finds the right number:** each tool result has named facts, such as `F2.percent_sent_on_within_24h = 91.0`. The agent must cite them. The verifier runs the same tool again and compares, then checks that every number and date in the sentence is in the cited evidence.
+**How code finds the right number:** each tool result has named facts, such as `F2.percent_of_received_sent_on_within_24h = 91.0`. The agent must cite them. The verifier runs the same tool again and compares, then checks that every number and date in the sentence is in the cited evidence.
 
 ### Step 7: A person decides (phase 3)
 

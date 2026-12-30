@@ -12,6 +12,7 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
 
+from spur.agents.router import System
 from spur.api.access import Database, Person, role_needed
 from spur.cases import workflow
 from spur.db.connection import connect
@@ -63,6 +64,7 @@ class Report(BaseModel):
     written_by: str
     is_draft: bool
     recommendation: workflow.Outcome | None
+    open_question: str | None
     summary: str
     notices: list[str]
     created_at: datetime
@@ -76,6 +78,7 @@ class Usage(BaseModel):
 
 class CaseDetail(CaseSummary):
     run_id: UUID | None
+    system: System | None
     models: list[str]
     usage: Usage
     alert_list: list[AlertView]
@@ -117,6 +120,7 @@ class PaymentPage(BaseModel):
 
 class FindingView(BaseModel):
     number: int
+    agent: str
     claim: str
     stance: Literal["suspicious", "innocent", "neutral"]
     evidence: list[dict[str, str]]
@@ -133,6 +137,10 @@ class EventView(BaseModel):
     message: str
     username: str | None
     detail: dict[str, Any]
+
+
+class InvestigationInput(BaseModel):
+    system: System | None = Field(default=None, description="Leave empty to let the rules choose")
 
 
 class Started(BaseModel):
@@ -157,10 +165,10 @@ SELECT c.case_id, c.status, round((100 * c.risk)::numeric, 1)::float8 AS risk_pe
     c.first_alert_at, c.last_alert_at,
     (SELECT count(*) FROM ops.case_alerts a WHERE a.case_id = c.case_id) AS alerts,
     (SELECT count(*) FROM ops.case_accounts a WHERE a.case_id = c.case_id) AS accounts,
-    latest.run_id, latest.settings, report.recommendation
+    latest.run_id, latest.settings, latest.system, report.recommendation
 FROM ops.cases c
 LEFT JOIN LATERAL (
-    SELECT run_id, settings FROM ops.agent_runs r WHERE r.case_id = c.case_id
+    SELECT run_id, settings, system FROM ops.agent_runs r WHERE r.case_id = c.case_id
     ORDER BY created_at DESC LIMIT 1
 ) latest ON true
 LEFT JOIN LATERAL (
@@ -247,7 +255,7 @@ def get_case(case_id: CaseId, db: Database) -> CaseDetail:
     reports = rows(
         db,
         """SELECT version, coalesce(username, 'AI agent') AS written_by, recommendation, summary,
-               notices, p.created_at,
+               open_question, notices, p.created_at,
                NOT EXISTS (SELECT 1 FROM ops.decisions d
                    WHERE d.run_id = p.run_id AND d.action <> 'reject') AS is_draft
            FROM ops.reports p LEFT JOIN ops.users u ON u.user_id = p.written_by
@@ -377,10 +385,15 @@ async def stream_events(
 
 @router.post("/{case_id}/investigate", status_code=status.HTTP_202_ACCEPTED)
 def investigate(
-    case_id: CaseId, db: Database, person: Annotated[Person, role_needed("analyst")]
+    case_id: CaseId,
+    db: Database,
+    person: Annotated[Person, role_needed("analyst")],
+    choice: InvestigationInput | None = None,
 ) -> Started:
     try:
-        run_id = workflow.start_investigation(db, case_id, person.user_id, {})
+        run_id = workflow.start_investigation(
+            db, case_id, person.user_id, {}, choice.system if choice else None
+        )
     except LookupError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Case {case_id} does not exist.") from None
     except workflow.NotAllowed as error:

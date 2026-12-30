@@ -4,7 +4,7 @@
 
 Spur is a learning project. The goal is to turn raw transaction alerts into evidence-backed case files, with a human making every decision. It runs on synthetic data and makes no claim to catch real criminals.
 
-Current state: phases 1 to 3 of 7 are built: the database, a risk model that raises alerts, and one AI agent that investigates a case until a person decides. The agent has been tried on a few real cases, but its quality has not been measured yet. The agent team and the user interface do not exist yet. See [the plan](docs/plan.md).
+Current state: phases 1 to 4 of 7 are built: the database, a risk model that raises alerts, and AI agents that investigate a case until a person decides. Simple cases go to one agent, the others to a team. The agents have been tried on a few real cases, but their quality has not been measured yet. The user interface does not exist yet. See [the plan](docs/plan.md).
 
 ## Run it
 

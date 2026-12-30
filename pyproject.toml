@@ -49,6 +49,7 @@ build-backend = "hatchling.build"
 packages = ["backend/spur", "data_tools", "ml"]
 
 [tool.pytest.ini_options]
+addopts = "--tb=short"  # longer error texts print arguments, which can be passwords
 testpaths = ["tests"]
 markers = ["full_data: checks the loaded HI-Small dataset; skipped when it is not present"]
 

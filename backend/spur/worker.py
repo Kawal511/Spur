@@ -16,7 +16,10 @@ from langgraph.types import Command
 from psycopg.rows import dict_row
 
 from spur.agents import records
+from spur.agents.base import CaseAgent
+from spur.agents.questions import CaseAnswerer
 from spur.agents.single import SingleAgent
+from spur.agents.team import TeamAgent
 from spur.db.connection import connect
 from spur.llm.client import ModelClient
 from spur.llm.setup import make_client
@@ -62,10 +65,15 @@ def open_checkpointer(db_name: str | None = None) -> Iterator[PostgresSaver]:
 class Worker:
     def __init__(self, client: ModelClient, db_name: str | None = None) -> None:
         self.db_name = db_name
-        self.agent = SingleAgent(client, db_name)
+        self.agents: dict[str, CaseAgent] = {
+            "single": SingleAgent(client, db_name), "team": TeamAgent(client, db_name),
+        }  # fmt: skip
+        self.answerer = CaseAnswerer(client, db_name)
 
     def work_once(self) -> bool:
-        """Take one job if there is one. Return whether there was."""
+        """Answer a question first, because a person is waiting. Otherwise take one job."""
+        if self.answerer.answer_once():
+            return True
         with connect("app", self.db_name) as conn:
             row = conn.execute(CLAIM, {"lease": LEASE_SECONDS}).fetchone()
         if row is None:
@@ -76,7 +84,7 @@ class Worker:
         heartbeat.start()
         try:
             with open_checkpointer(self.db_name) as saver:
-                self._run(job, self.agent.build(saver))
+                self._run(job, self._agent_for(job).build(saver))
         except ModelBusy as busy:
             self._postpone(job, busy.wait_seconds)
         except Exception:
@@ -86,6 +94,13 @@ class Worker:
             finished.set()
             heartbeat.join()
         return True
+
+    def _agent_for(self, job: Job) -> CaseAgent:
+        with connect("app", self.db_name) as conn:
+            system = conn.execute(
+                "SELECT system FROM ops.agent_runs WHERE run_id = %s", (job.run_id,)
+            ).fetchone()[0]
+        return self.agents[system]
 
     def _run(self, job: Job, graph: CompiledStateGraph) -> None:
         """Start, continue or finish the run, depending on what was saved before."""

@@ -1,6 +1,6 @@
 # Spur: Backend Design and Seven-Phase Plan
 
-Status: approved on 28 December 2026. Phases 1 to 3 are built. The agent of phase 3 has been tried on a few real cases, but its quality is not measured yet.
+Status: approved on 28 December 2026. Phases 1 to 4 are built. The agents have been tried on a few real cases, but their quality is not measured yet.
 Reasoning for each choice is in [decisions.md](decisions.md) (D-numbers). Problems are in [error.md](error.md) (E-numbers).
 
 ## 1. The seven phases
@@ -86,10 +86,11 @@ The raw data folder contains labels, so it is never mounted into the API or work
 | `GET /cases` | Queue with filters, sorting and paging |
 | `GET /cases/{id}` | Summary, status and missing parts |
 | `GET /cases/{id}/graph`, `/transactions`, `/findings`, `/audit` | Case page data |
-| `POST /cases/{id}/investigate` | Queue a run and return at once |
+| `POST /cases/{id}/investigate` | Queue a run and return at once. `system` may be `single` or `team`; otherwise rules choose |
 | `GET /cases/{id}/events` | Live progress through server-sent events |
 | `POST /cases/{id}/decision` | Approve, edit or reject, with a reason |
-| `POST /cases/{id}/questions` | Ask the case |
+| `POST /cases/{id}/questions`, `GET /cases/{id}/questions` | Ask the case, and read the answers |
+| `GET /cases/{id}/guide` | Cards about laundering methods with the same signs, and what our data cannot show |
 | `GET /evaluation/runs` | Stored results only |
 
 The backend is shaped for a usable frontend from the start:
@@ -102,33 +103,26 @@ The backend is shaped for a usable frontend from the start:
 
 ```mermaid
 flowchart TD
-    R{Router: rules} -->|simple| T[Triage agent]
-    R -->|complex| P[Planner]
-    P --> S[Specialists in parallel]
+    R{Router: rules} -->|clear single alert| T[Single agent]
+    R -->|everything else| P[Planner]
+    P --> S[Three specialists in parallel]
     S --> D[Defence agent]
-    D --> V[Verifier]
-    T --> V
-    T -->|needs more| P
-    V -->|gaps, once| P
-    V --> W[Report writer]
-    W --> H[Pause for analyst]
+    D --> V[Checks by code and another model]
+    V --> J[Judge]
+    J -->|open question, once| P
+    T --> C[Checks by code and another model]
+    C --> W[Report writer]
+    J --> H[Pause for analyst]
+    W --> H
     H --> A[Decision and audit event]
 ```
 
-| Step | LLM calls (design target) | Why |
-|---|---|---|
-| Router, watchlist match, pattern detection, number checks | 0 | Code can compute these exactly |
-| Triage agent | up to 5 | Whole investigation in one loop |
-| Planner | 1 | Picks specialists |
-| Specialists | up to 2 each | One to choose tools, one to interpret |
-| Defence, verifier, report | 1 each | Judgement and writing |
-
-**Phase 4 roles (D-053).** This list replaces the design targets above where they differ.
+The team makes 6 or 7 model calls per round, the single agent 3 to 6. Router, watchlist, patterns and number checks need none (D-055).
 
 | Role | Type | Job |
 |---|---|---|
 | Router | Code | Sends simple cases to the single agent and complex ones to the team |
-| Single agent | AI, exists | Investigates a simple case alone |
+| Single agent | AI | Investigates a simple case alone |
 | Planner | AI | Decides which questions matter in this case |
 | Money trail specialist | AI | Where the money came from and went: relay, loops, chains |
 | Behaviour specialist | AI | Is this normal for the account: timing, amounts, silence, cash |

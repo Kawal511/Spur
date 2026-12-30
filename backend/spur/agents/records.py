@@ -56,12 +56,13 @@ def add_report(
     summary: str,
     notices: list[str],
     written_by: int | None = None,
+    open_question: str | None = None,
 ) -> None:
     conn.execute(
         """INSERT INTO ops.reports
-               (run_id, version, written_by, recommendation, summary, notices)
-           VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING""",
-        (run_id, version, written_by, recommendation, summary, notices),
+               (run_id, version, written_by, recommendation, summary, notices, open_question)
+           VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING""",
+        (run_id, version, written_by, recommendation, summary, notices, open_question),
     )
 
 

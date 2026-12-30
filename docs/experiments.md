@@ -124,3 +124,24 @@ All on cases or payments up to day 8. The 491 cases are those whose alerts end o
 | Alerts of partner accounts in other cases | AUC 0.52, only 10 cases | No |
 
 More detail: [typologies.md](typologies.md).
+
+## Team development (2026-12-30, phase 4)
+
+Three development cases with real models, read claim by claim. They were used to improve the agents, so they say nothing about final quality. `gpt-oss-120b` writes, `gemini-3.5-flash-lite` checks.
+
+| Case (risk) | First team run | After the changes | Single agent, before the last changes |
+|---|---|---|---|
+| 180 (95%) | Close, blocked by a rule | Escalate | Not run |
+| 88 (27%) | Close | Close, changed to monitor by a rule | Monitor |
+| 443 (54%) | Close, changed to monitor by a rule | Escalate | Close |
+
+- **Tokens per case:** the team used 13,000 to 15,000 in one round and 23,000 to 38,000 with a second round. The single agent used 6,500 to 7,100.
+- **Time:** 1 to 5 minutes for the team, mostly waiting for the limit per minute.
+- **The fair comparison is still missing.** Groq's daily limit ended during the last round, so cases 88 and 180 were written and checked by Gemini alone. The final single agent ran only on case 443, also with Gemini alone, and suggested closing it (changed to monitor by a rule).
+- **Most useful change:** code states clear signs itself (D-056). In case 443 this led the specialists to see that the payment was far above the usual size and went to a new partner.
+- **Fake model:** 100 development cases ran without an error. The rules sent 65 to the single agent and 35 to the team.
+
+**What is still weak:**
+- With a low score and only neutral findings, a rule turns "close" into "monitor", because closing needs a confirmed innocent finding. How often this happens with real models is unknown.
+- Gemini writes weaker claims than `gpt-oss-120b` and more often cites a call without a fact name.
+- Some claims are true but useless, such as naming the owner again.

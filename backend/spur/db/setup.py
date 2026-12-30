@@ -15,9 +15,13 @@ LIMITED_ROLES: tuple[Role, ...] = ("app", "agent", "pipeline", "synth")
 
 
 def ensure_roles(db_name: str) -> None:
-    """Create or update the limited roles and allow only them to connect."""
+    """Create or update the limited roles and allow only them to connect.
+
+    Roles belong to the whole server, so the lock makes setups of other databases wait their turn.
+    """
     settings = Settings()
     with connect("owner", db_name) as conn:
+        conn.execute("LOCK TABLE pg_catalog.pg_authid IN SHARE ROW EXCLUSIVE MODE")
         for role in LIMITED_ROLES:
             name = sql.Identifier(f"spur_{role}")
             exists = conn.execute(

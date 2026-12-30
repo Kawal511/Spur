@@ -18,9 +18,14 @@ from spur.verification.numbers import (
 
 RECORD = re.compile(r"^[TAW]-\d+$")
 FACT = re.compile(r"^F(\d+)\.(\w+)$")
+ACCOUNT = re.compile(r"\bA-\d+\b")
 KINDS = {"T": "transaction", "A": "account", "W": "watchlist", "F": "fact"}
 BEHAVIOUR_TOOLS = {"account_history", "money_trail", "list_payments"}
-FIXED_HOURS = {"money_trail": (24, 72)}
+NEUTRAL_FACTS = {"payments_just_under_10000_usd", "cash_payments"}
+EARLIER_RELATION = "earlier_payments_between_sides"
+FIXED_HOURS = {"money_trail": (24, 72), "find_relays": (72,)}
+FIXED_AMOUNTS = {"payments_just_under_10000_usd": (9_000, 10_000)}
+WITHIN_TOLERANCE = re.compile(r"\bwithin 10\s?(%|per ?cent)", re.I)
 
 
 class Draft(BaseModel):
@@ -58,6 +63,7 @@ class Checked:
     values: dict[str, Value]
     allowed: Allowed
     problem: str | None = None
+    by_code_only: bool = False
 
 
 class ClaimChecker:
@@ -93,25 +99,55 @@ class ClaimChecker:
             checked.problem = f"Not in the cited evidence: {', '.join(wrong)}"
         elif self._mixes_measures(checked):
             checked.problem = "The percentage and the amount do not measure the same money"
-        elif draft.stance == "innocent" and not self._about_behaviour(draft):
+        elif owner := self._other_account(checked):
+            checked.problem = f"The cited numbers belong to {owner}, which the claim does not name"
+        elif self._says_nothing(checked) or (
+            draft.stance == "innocent" and not self._about_behaviour(draft)
+        ):
             draft.stance = "neutral"
         return checked
 
     def _mixes_measures(self, checked: Checked) -> bool:
-        """A percentage from a money trail may stand only beside the totals of the same trail."""
+        """A percentage from a trail or relay may stand only beside amounts of the same one."""
         trails = [
             self.ledger[int(name[1:].split(".")[0])] for name in checked.values if "percent" in name
         ]
-        trails = [entry for entry in trails if entry.tool == "money_trail"]
-        totals = [v for entry in trails for v in entry.facts.values() if not isinstance(v, str)]
+        trails = [entry for entry in trails if entry.tool in ("money_trail", "find_relays")]
+        totals = [v for entry in trails for name, v in entry.facts.items() if "usd" in name]
         amounts = amounts_beside_a_percentage(checked.draft.claim) if trails else []
         return any(not any(fits(a, 1, total) for total in totals) for a in amounts)
 
+    def _other_account(self, checked: Checked) -> str | None:
+        """Numbers of one account may not be told about another one."""
+        named = set(ACCOUNT.findall(checked.draft.claim))
+        for item in checked.values:
+            entry = self.ledger[int(item[1:].split(".")[0])]
+            owner = entry.inputs.get("account")
+            if ".best_" in item:
+                owner = entry.facts["best_through"]
+            if named and owner and owner not in named:
+                return str(owner)
+        return None
+
+    def _says_nothing(self, checked: Checked) -> bool:
+        """Facts that do not tell laundering from normal cases, and searches that found nothing."""
+        facts = [(item.split(".")[1], value) for item, value in checked.values.items()]
+        return bool(facts) and all(
+            name in NEUTRAL_FACTS or (name in ("relays", EARLIER_RELATION) and value == 0)
+            for name, value in facts
+        )
+
     def _about_behaviour(self, draft: Draft) -> bool:
-        """A clean watchlist, no pattern or a type of business says nothing about behaviour."""
-        cited = [FACT.match(item) for item in draft.evidence]
+        """A clean watchlist, no pattern, a relay or a type of business is not innocent evidence.
+
+        Facts since the alert describe the alerted payments, so they cannot vouch for themselves.
+        """
+        cited = [match for item in draft.evidence if (match := FACT.match(item))]
+        facts = [(self.ledger[int(match[1])].tool, match[2]) for match in cited]
+        if facts and all(name.endswith("_since") for _, name in facts):
+            return False
         return any(item.startswith("T-") for item in draft.evidence) or any(
-            self.ledger[int(match[1])].tool in BEHAVIOUR_TOOLS for match in cited if match
+            tool in BEHAVIOUR_TOOLS or name == EARLIER_RELATION for tool, name in facts
         )
 
     def _check_record(self, item: str, allowed: Allowed) -> str | None:
@@ -148,6 +184,9 @@ class ClaimChecker:
         checked.values[item] = value
         checked.allowed.add_fact(match[2], value)
         checked.allowed.hours.update(FIXED_HOURS.get(entry.tool, ()))
+        checked.allowed.numbers.update(FIXED_AMOUNTS.get(match[2], ()))
+        if entry.tool == "find_relays" and WITHIN_TOLERANCE.search(checked.draft.claim):
+            checked.allowed.percents.add(10)
         return None
 
 

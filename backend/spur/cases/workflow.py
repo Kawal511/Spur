@@ -6,6 +6,7 @@ from typing import Literal
 import psycopg
 
 from spur.agents.records import add_event, set_case_status
+from spur.agents.router import System, route
 
 Action = Literal["approve", "edit", "reject"]
 Outcome = Literal["close", "monitor", "escalate"]
@@ -25,22 +26,29 @@ def lock_case(conn: psycopg.Connection, case_id: int) -> str:
 
 
 def start_investigation(
-    conn: psycopg.Connection, case_id: int, user_id: int | None, settings: dict[str, object]
+    conn: psycopg.Connection,
+    case_id: int,
+    user_id: int | None,
+    settings: dict[str, object],
+    system: System | None = None,
 ) -> str:
-    """Queue one run and return its ID. The worker does the slow part."""
+    """Queue one run and return its ID. Fixed rules choose the system unless a person did."""
     status = lock_case(conn, case_id)
     if status not in ("new", "failed"):
         raise NotAllowed(
             f"This case is {status.replace('_', ' ')}, so a new investigation cannot start."
         )
+    chosen, why = (system, "you chose it") if system else route(conn, case_id)
     run_id = conn.execute(
         """INSERT INTO ops.agent_runs (case_id, system, settings, requested_by)
-           VALUES (%s, 'single', %s, %s) RETURNING run_id::text""",
-        (case_id, json.dumps(settings), user_id),
+           VALUES (%s, %s, %s, %s) RETURNING run_id::text""",
+        (case_id, chosen, json.dumps(settings), user_id),
     ).fetchone()[0]
     conn.execute("INSERT INTO ops.jobs (run_id, kind) VALUES (%s, 'investigate')", (run_id,))
     set_case_status(conn, case_id, "queued")
-    add_event(conn, case_id, "queued", "The investigation was added to the queue", run_id, user_id)
+    who = "The agent team" if chosen == "team" else "One agent"
+    message = f"The investigation is in the queue. {who} will do it, because {why}"
+    add_event(conn, case_id, "queued", message, run_id, user_id, detail={"system": chosen})
     return run_id
 
 

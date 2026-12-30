@@ -2,6 +2,7 @@
 
 import hashlib
 import logging
+import threading
 import time
 from collections import deque
 from collections.abc import Callable
@@ -14,16 +15,21 @@ from spur.llm.types import BadReply, ModelBusy, ModelRefused, Provider, Reply, R
 logger = logging.getLogger("spur.llm")
 TRIES = 3
 LONGEST_WAIT = 65.0
+CHECKERS = {"claim checker"}
 
 
 @dataclass
 class Limiter:
-    """Keep requests and tokens in any 60 seconds below a provider's limits."""
+    """Keep requests and tokens in any 60 seconds below a provider's limits.
+
+    Specialists run at the same time, so finding room and taking it is one locked step.
+    """
 
     requests: int
     tokens: int
     clock: Callable[[], float]
-    used: deque[tuple[float, int]] = field(default_factory=deque)
+    used: deque[list[float]] = field(default_factory=deque)
+    lock: threading.Lock = field(default_factory=threading.Lock)
 
     def wait(self, tokens: int) -> float:
         """Seconds until a request of this size is allowed."""
@@ -31,15 +37,26 @@ class Limiter:
         while self.used and now - self.used[0][0] >= 60:
             self.used.popleft()
         spent, count = sum(size for _, size in self.used), len(self.used)
-        for moment, size in [(now - 60, 0), *self.used]:
+        for moment, size in [[now - 60, 0], *self.used]:
             spent -= size
             count -= size > 0
             if count < self.requests and spent + tokens <= self.tokens:
                 return max(0.0, moment + 60 - now)
         return 60.0
 
-    def record(self, tokens: int) -> None:
-        self.used.append((self.clock(), max(1, tokens)))
+    def record(self, tokens: int) -> list[float]:
+        entry = [self.clock(), max(1, tokens)]
+        self.used.append(entry)
+        return entry
+
+    def take(self, tokens: int, sleep: Callable[[float], None]) -> list[float]:
+        """Wait for room, then reserve it. The entry can be corrected once the size is known."""
+        while True:
+            with self.lock:
+                pause = self.wait(tokens)
+                if not pause:
+                    return self.record(tokens)
+            sleep(pause)
 
 
 class ModelClient:
@@ -66,6 +83,14 @@ class ModelClient:
         """The largest request, in estimated tokens, that every provider accepts in one minute."""
         return min(p.tokens_per_minute for p in self.providers) - 2000
 
+    def order(self, agent: str) -> list[Provider]:
+        """Checkers use the last provider first: a model often misses its own mistakes (D-053)."""
+        return self.providers[::-1] if agent in CHECKERS else self.providers
+
+    def largest_request(self, agent: str) -> int:
+        """The largest request, in estimated tokens, for the provider this agent uses first."""
+        return self.order(agent)[0].tokens_per_minute - 2000
+
     def describe(self) -> list[str]:
         return [f"{p.name}:{p.model}" for p in self.providers]
 
@@ -73,7 +98,7 @@ class ModelClient:
         """Try each provider in turn. Raise ModelBusy only when all of them must wait."""
         waits: list[float] = []
         refusals: list[str] = []
-        for provider in self.providers:
+        for provider in self.order(request.agent):
             try:
                 return self._ask_one(provider, request, run_id)
             except ModelBusy as busy:
@@ -101,18 +126,16 @@ class ModelClient:
                 if problem.wait_seconds > LONGEST_WAIT:
                     raise problem
                 self.sleep(problem.wait_seconds * 2**attempt / 2)
-            while pause := limiter.wait(size):
-                self.sleep(pause)
+            entry = limiter.take(size, self.sleep)
             started = time.perf_counter()
             try:
                 reply = provider.ask(request)
             except (ModelBusy, BadReply) as error:
-                limiter.record(size)
                 if isinstance(problem, BadReply) and isinstance(error, BadReply):
                     raise
                 problem = error
                 continue
-            limiter.record(reply.input_tokens + reply.output_tokens)
+            entry[1] = max(1, reply.input_tokens + reply.output_tokens)
             milliseconds = round((time.perf_counter() - started) * 1000)
             self._log(provider, request, reply, run_id, cached=False, milliseconds=milliseconds)
             if self.use_cache:

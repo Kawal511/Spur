@@ -235,10 +235,54 @@ Solved, 2026-12-30, phase 3
 **Learn:** Passing tests show that known mistakes are caught. Reading real output finds the unknown ones.
 
 ## E-025: The pattern tool finds none of the real cycles
-Open, 2026-12-30, found before phase 4. The fix belongs to phase 4
+Solved, 2026-12-30, phase 4
 
 **Symptom:** Nine cases from days 7 and 8 contain a labelled cycle. The tool named none of them. It also named none of the 70 stack cases.
 **Cause:** The search starts at a flagged payment and looks only forward. In real cases the flagged payments are often the last steps of the loop, so its start is missed. It also stops after 6 payments, and loops here have up to 11. For stacks, the tool needs three flagged payments in a row, but a stack mostly shows two.
-**Planned fix:** Search backwards as well as forwards from the flagged payment, and add the relay check. In a trial, the loop search found 3 of the 9 cycles, and the relay check fired in all 9 cycle cases and in 65 of the 70 stack cases.
+**Fix:** The search now goes backwards as well as forwards from the flagged payment, up to 12 payments, and a relay check was added.
+**Check:** The loop search finds 3 of the 9 cycles, and no normal case. The relay check fires in all 9 cycle cases and in 65 of the 70 stack cases.
+**Still missed:** 6 of the 9 full loops, because some payments are out of time order or belong to accounts outside the case.
 **Why tests missed it:** Our only cycle test starts the search at the first payment of the loop. We tested the case we had imagined.
 **Learn:** Test a detector on real examples of what it should find, and count the misses.
+
+## E-026: Numbers could slip past the verifier
+Solved, 2026-12-30, phase 4
+
+**Symptom:** "USD5000000", "ninety percent", "half", and invented account IDs in the summary were not noticed.
+**Cause:** The number search skipped digits that touch letters and number words above twenty, and the summary check removed IDs without looking at them.
+**Fix:** All of these are now read and must come from the evidence.
+**Found by:** Tests with a model that obeys an attacker (D-057), not by normal use.
+**Learn:** Test a guard with someone who wants to get past it.
+
+## E-027: The judge called a 95% case normal
+Solved, 2026-12-30, phase 4
+
+**Symptom:** In the first real team run, all findings said that nothing unusual was found. The judge then suggested closing a case with a score of 95%.
+**Cause:** "We found nothing" was read as "nothing is there", and the instructions did not say what to do when the findings explain nothing.
+**Fix:** The instructions now say that the score decides in that case. The rule in code had already blocked the closing.
+**Check:** In later runs the same case ended in "escalate".
+**Learn:** No evidence of a crime is not evidence of innocence.
+
+## E-028: Good answers were thrown away over small form mistakes
+Solved, 2026-12-30, phase 4
+
+**Symptom:** Groq refused answers with four findings instead of three, and a tool request without an account. Each refusal cost another call.
+**Fix:** The forms are looser. Code keeps the first three findings and refuses single wrong tool requests.
+**Learn:** Be strict about what a claim says, and relaxed about its form.
+
+## E-029: Two test runs at once broke the database setup
+Solved, 2026-12-30, phase 4
+
+**Symptom:** "tuple concurrently updated", and the error text showed the password of the local database role.
+**Cause:** Roles belong to the whole database server, and two setups changed them at the same moment. Long error texts in pytest print the arguments of a function.
+**Fix:** Setups now wait for each other, and test errors use the short form. Test runs can use separate databases through `SPUR_TEST_SUFFIX`.
+**Learn:** Error messages are output too. Check what they reveal.
+
+## E-030: Programs on this PC sometimes wait almost a minute for the database
+Open, 2026-12-30, phase 4
+
+**Symptom:** Twice, all programs that used the database from Windows stopped for about 45 to 55 seconds and then went on. Both times several programs were running at once.
+**Checked:** The new lock in the setup does not block other connections. During the second stop the database itself had no waiting queries and no locks.
+**Cause:** Unknown. Every agent step opens new connections, so Docker's network bridge between Windows and the container is a suspect. This is not proven.
+**Effect:** Slower trials on this PC. No run failed. Whether the worker inside Docker is affected has not been checked.
+**Learn:** Write down what was ruled out, even when the cause is not found.

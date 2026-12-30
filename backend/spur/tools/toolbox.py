@@ -14,7 +14,8 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from spur.tools.names import names_match
-from spur.tools.patterns import find_shapes
+from spur.tools.notes import safe_note
+from spur.tools.patterns import find_relays, find_shapes
 from spur.tools.snapshot import Payment, Snapshot
 
 Value = int | float | str
@@ -63,11 +64,6 @@ def share(part: float, whole: float) -> float:
     return round(100 * part / whole, 1)
 
 
-def clean_note(note: str) -> str:
-    """Payment notes are written by strangers: keep them on one short line."""
-    return " ".join("".join(c if c.isprintable() else " " for c in note).split())[:80]
-
-
 class Toolbox:
     """The tools for one case. Accounts outside the case and its direct partners are refused."""
 
@@ -94,6 +90,12 @@ class Toolbox:
                 NoInputs,
                 self.find_patterns,
                 "Look for network shapes around the alerts, such as fan-in, chains and cycles.",
+            ),
+            "find_relays": (
+                NoInputs,
+                self.find_relays,
+                "Look for accounts that received money and sent on a similar amount within 72 "
+                "hours, where at least one of the two payments is an alert.",
             ),
             "customer_profile": (
                 AccountInputs,
@@ -154,7 +156,7 @@ class Toolbox:
         if p.transaction_id in self.data.alerts:
             shown["alert"] = True
         if p.note:
-            shown["note_untrusted"] = clean_note(p.note)
+            shown["note_untrusted"] = safe_note(p.note)[0]
         return shown
 
     def flagged(self) -> list[Payment]:
@@ -178,6 +180,7 @@ class Toolbox:
             "data_visible_until": when(self.data.visible_until),
         }
         top = sorted(flagged, key=lambda p: -self.data.alerts[p.transaction_id].score)[:ROWS]
+        result.facts["earlier_payments_between_sides"] = self.earlier_between_sides(top[0])
         rows = []
         for p in top:
             alert = self.data.alerts[p.transaction_id]
@@ -189,6 +192,16 @@ class Toolbox:
         result.records.update(f"A-{account}" for account in accounts)
         result.rows = {"highest_alerts": rows, "case_accounts": [f"A-{a}" for a in accounts]}
         return result
+
+    def earlier_between_sides(self, alert: Payment) -> int:
+        """Payments either way between the two accounts before this one, without other alerts."""
+        sides = {alert.from_account_id, alert.to_account_id}
+        return sum(
+            {p.from_account_id, p.to_account_id} == sides
+            and p.occurred_at < alert.occurred_at
+            and p.transaction_id not in self.data.alerts
+            for p in self.data.payments
+        )
 
     def account_history(self, inputs: AccountInputs) -> ToolResult:
         account = self.account(inputs.account)
@@ -214,6 +227,12 @@ class Toolbox:
             if part:
                 facts[f"typical_payment_usd_{period}"] = round(median(p.usd for p in part))
         facts["new_partners_since"] = len(partners["since"] - partners["before"])
+        facts["cash_payments"] = sum(p.payment_format == "Cash" for p in real)
+        facts["payments_just_under_10000_usd"] = sum(
+            9_000 <= round(p.usd, 2) < 10_000 for p in real
+        )
+        if (quiet := self.quiet_days(account, real)) is not None:
+            facts["quiet_days_before_alert"] = quiet
         if payments:
             facts["first_seen"] = when(payments[0].occurred_at)
         result = ToolResult(facts, records={inputs.account})
@@ -223,6 +242,15 @@ class Toolbox:
                 "This is a partner account, so only payments near the alerts are visible."
             )
         return result
+
+    def quiet_days(self, account: int, payments: list[Payment]) -> float | None:
+        """Days between the account's first flagged payment out and the payment out before it."""
+        sent = [p for p in payments if p.from_account_id == account]
+        flagged = [i for i, p in enumerate(sent) if p.transaction_id in self.data.alerts]
+        if account not in self.data.members or not flagged or flagged[0] == 0:
+            return None
+        gap = sent[flagged[0]].occurred_at - sent[flagged[0] - 1].occurred_at
+        return round(gap.total_seconds() / 86_400, 1)
 
     def list_payments(self, inputs: PaymentInputs) -> ToolResult:
         account = self.account(inputs.account)
@@ -272,7 +300,7 @@ class Toolbox:
             "about_usd_sent_on_within_24h": round(sent_on),
         }
         if received:
-            facts["percent_sent_on_within_24h"] = share(sent_on, received)
+            facts["percent_of_received_sent_on_within_24h"] = share(sent_on, received)
         if sent_on:
             facts["average_hours_held"] = round(sum(h * part for h, part in moved) / sent_on, 1)
         result = ToolResult(facts, records={inputs.account})
@@ -313,9 +341,37 @@ class Toolbox:
         }
         return result
 
+    def find_relays(self, _: NoInputs) -> ToolResult:
+        relays = find_relays(self.data.recent, set(self.data.alerts))
+        result = ToolResult({"relays": len(relays)})
+        if relays:
+            best = relays[0]
+            result.facts |= {
+                "best_through": f"A-{best.incoming.to_account_id}",
+                "best_hours_between": best.hours,
+                "best_percent_passed_on": share(best.outgoing.usd, best.incoming.usd),
+                "best_about_usd_in": round(best.incoming.usd),
+                "best_about_usd_out": round(best.outgoing.usd),
+            }
+        result.rows = {
+            "relays": [
+                {
+                    "through": f"A-{relay.incoming.to_account_id}",
+                    "in": self.row(relay.incoming, result),
+                    "out": self.row(relay.outgoing, result),
+                    "hours_between": relay.hours,
+                }
+                for relay in relays[: ROWS // 2]
+            ],
+            "note": "The best match is first. Covers up to 72 hours between the payments and a "
+            "difference of up to 10%. Normal businesses also pass money on.",
+        }
+        return result
+
     def customer_profile(self, inputs: AccountInputs) -> ToolResult:
         account = self.data.accounts[self.account(inputs.account)]
         facts: dict[str, Value] = {
+            "owner": account.display_name,
             "owner_type": account.kind,
             "sector": account.sector,
             "size_band": account.turnover_band,
@@ -324,7 +380,7 @@ class Toolbox:
             "accounts_of_owner": account.owner_accounts,
             "bank": account.bank,
         }
-        return ToolResult(facts, {"owner": account.display_name}, {inputs.account})
+        return ToolResult(facts, records={inputs.account})
 
     def check_watchlist(self, _: NoInputs) -> ToolResult:
         """A possible match needs a similar name and the same birth year."""
