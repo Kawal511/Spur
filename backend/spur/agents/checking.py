@@ -1,6 +1,7 @@
 """The second check: a model reads each claim that code has already accepted."""
 
 import json
+import logging
 from typing import Any
 
 from pydantic import ValidationError
@@ -10,6 +11,8 @@ from spur.llm.client import ModelClient
 from spur.llm.types import BadReply, ModelRefused, Request
 from spur.tools.toolbox import ToolResult
 from spur.verification.claims import Checked, ClaimChecker, LedgerEntry
+
+logger = logging.getLogger("spur.checking")
 
 
 def evidence_view(entry: LedgerEntry, with_rows: bool = True) -> dict[str, Any]:
@@ -54,6 +57,32 @@ def request_for(claims: list[dict[str, Any]], checker: ClaimChecker) -> Request:
     )
 
 
+def ask_for_verdicts(
+    client: ModelClient, run_id: str, request: Request
+) -> tuple[prompts.JudgeClaims | None, int]:
+    """A form that does not fit is explained to the model once. Returns the tokens used as well.
+
+    The second request differs from the first, so the cache cannot give the same bad form again.
+    """
+    tokens = 0
+    for _ in range(2):
+        try:
+            reply = client.ask(request, run_id)  # type: ignore[arg-type]
+        except (BadReply, ModelRefused) as error:
+            logger.warning("Run %s, claim checker: %s", run_id, error)
+            return None, tokens
+        tokens += reply.input_tokens + reply.output_tokens
+        try:
+            return prompts.JudgeClaims.model_validate(reply.tool_calls[0].arguments), tokens
+        except ValidationError as error:
+            first = error.errors()[0]
+            problem = f"{first['loc']}: {first['msg']}"
+            logger.warning("Run %s, claim checker: %s", run_id, problem)
+        note = f"\n\nYour last answer was not accepted. {problem}. Answer again."
+        request = request.model_copy(update={"instructions": request.instructions + note})
+    return None, tokens
+
+
 def second_check(
     client: ModelClient, run_id: str, checker: ClaimChecker, checked: list[Checked]
 ) -> tuple[list[str], int]:
@@ -71,15 +100,13 @@ def second_check(
         while size > 1 and request_for(waiting[:size], checker).estimated_tokens() > limit:
             size -= 1
         part, waiting = waiting[:size], waiting[size:]
-        try:
-            reply = client.ask(request_for(part, checker), run_id)  # type: ignore[arg-type]
-            answer = prompts.JudgeClaims.model_validate(reply.tool_calls[0].arguments)
-        except (BadReply, ModelRefused, ValidationError):
+        answer, used = ask_for_verdicts(client, run_id, request_for(part, checker))
+        tokens += used
+        if answer is None:
             notices = ["Some claims were checked by code only: the second check did not work."]
             for claim in part:
                 open_claims[claim["number"]].by_code_only = True
             continue
-        tokens += reply.input_tokens + reply.output_tokens
         verdicts = {verdict.number: verdict for verdict in answer.verdicts}
         for claim in part:
             item, verdict = open_claims[claim["number"]], verdicts.get(claim["number"])

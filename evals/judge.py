@@ -14,13 +14,13 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ValidationError
 
 from evals.plan import shuffled
 from evals.run import real_client
 from evals.store import EVAL_DB, ROOT, check_exam
 from spur.agents.checking import compact
-from spur.agents.prompts import form
+from spur.agents.prompts import Reason, form
 from spur.db.connection import connect
 from spur.llm.client import ModelClient
 from spur.llm.types import BadReply, ModelRefused, Request
@@ -44,7 +44,7 @@ class RateReport(BaseModel):
     follows: bool
     balanced: bool
     honest: bool
-    why: str = Field(max_length=300)
+    why: Reason
 
 
 RATE = form("rate_report", "Answer the four questions.", RateReport)

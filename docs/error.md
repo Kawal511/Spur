@@ -335,3 +335,14 @@ Solved, 2026-12-31, phase 6, never released
 **Found by:** Going through a whole case with the keyboard only. The automated accessibility tests had passed.
 **Fix:** Investigate now opens the agents page. Lists load again every three seconds while an agent works on one of their cases.
 **Learn:** Automated tests check a page. Only a person at the keyboard checks the way between pages.
+
+## E-037: One long sentence cancelled a whole check
+Solved, 2026-12-31, phase 5, found in the second practice exam
+
+**Symptom:** The test with false claims stopped at 3 of 4 cases with "The second check did not work". Five more tries failed in the same way. We first suspected the AI provider.
+**Cause:** Gemini had answered correctly. One of its six explanations was longer than our limit of 300 characters, so our code refused the whole form and lost all six verdicts. The reply was already in the cache, so every new try read the same one again.
+**Also affected:** 4 of 131 saved replies had such a sentence: this one, and one each in three real exam runs (one in the first practice exam, two in the second). In those runs some claims were checked by code only, and the report said so. Those results stay as they are.
+**Found by:** The call log. The five tries were marked as cached and took 0 ms, so the provider had not been asked at all.
+**Fix:** A long explanation is shortened. A form that really is wrong is explained to the model once, as a new question, so the cache cannot repeat it. The instructions did not change.
+**Checked:** On 14 new practice cases the check worked every time. It stopped 97 of 98 false claims and none of 42 true ones. The one it missed had the direction of a payment wrong.
+**Learn:** Being strict about a detail can throw away the part that matters. And a cache also remembers failures.

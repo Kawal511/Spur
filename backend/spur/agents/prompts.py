@@ -1,8 +1,8 @@
 """Instructions for the models, and the forms they must fill in to answer."""
 
-from typing import Any, ClassVar, Literal, Self
+from typing import Annotated, Any, ClassVar, Literal, Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, Field, model_validator
 
 from spur.verification.claims import Draft
 
@@ -149,6 +149,19 @@ If you choose monitor, set "data_could_answer" to true when payments, account hi
 profiles in this bank could answer the open question. The team then looks once more."""
 
 
+LONGEST_REASON = 300
+
+
+def cut_reason(text: Any) -> Any:
+    """A long explanation is shortened, not refused: the verdict beside it still counts."""
+    if isinstance(text, str) and len(text) > LONGEST_REASON:
+        return text[: LONGEST_REASON - 3].rstrip() + "..."
+    return text
+
+
+Reason = Annotated[str, Field(max_length=LONGEST_REASON), BeforeValidator(cut_reason)]
+
+
 class SubmitFindings(BaseModel):
     """Extra findings are cut and not refused, because a refused form costs another call."""
 
@@ -190,7 +203,7 @@ class Plan(BaseModel):
 class Verdict(BaseModel):
     number: int
     supported: bool
-    why: str = Field(max_length=300)
+    why: Reason
 
 
 class JudgeClaims(BaseModel):
