@@ -15,11 +15,12 @@ AML investigation platform, built in seven phases. Read `docs/plan.md` first.
 - Start: `docker compose up -d --build`
 - Load data: `uv run python -m data_tools.load`, then `uv run python -m data_tools.synthetic`
 - Risk model, in order: `uv run python -m ml.catalog`, then `uv run --group gnn python -m` with `ml.gnn`, `ml.train`, `ml.evaluate`, `ml.report`. `ml.evaluate` also needs `data_tools.medium` and `ml.catalog --root data/medium`
+- Cases: `uv run python -m spur.cases.build`, then `uv run python -m spur.api.add_user <name> analyst`
 - Test: `uv run pytest`
 - Lint: `uv run ruff check .` and `uv run ruff format .`
 
 ## Layout
-- `backend/spur`: API, settings, database roles and migrations
+- `backend/spur`: `api`, `cases` (grouping, decisions), `agents` (LangGraph flow, prompts), `tools` (read-only, one snapshot per case), `verification`, `llm` (client, fake model), `worker.py`, `db`
 - `data_tools`: loader and synthetic data, run on the host and never shipped in the API image
 - `ml`: features, models, final test and report. HI-Small days 9 and 10 and HI-Medium days 9 and 10 have been used for final tests, so never tune on them (D-025, D-030, D-033)
 - `docs/experiments.md`: every modelling idea tried. Add new ones there, including failures

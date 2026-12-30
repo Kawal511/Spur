@@ -179,3 +179,38 @@ Solved, 2026-12-29, phase 2
 **Fix:** Every score was checked against the saved papers, the missing methods were added, and our model was scored on both splits.
 **Check:** Our by-day test has 863,900 payments, the same number as in the SALT paper.
 **Learn:** Go to the original source before you compare yourself with others.
+
+## E-019: Cases promised data that did not exist
+Solved, 2026-12-30, phase 3
+
+**Symptom:** The overview of a case said its data was visible until 11 September at 19:56, but our data ends on 10 September.
+**Cause:** The cut-off was always "last alert plus 24 hours".
+**Why it matters:** An agent could think that an account went quiet, when we simply have no data.
+**Fix:** The cut-off now stops where the data ends. The cases were built again before any investigation used them.
+**Check:** Seen by reading real tool output, before the agent existed.
+**Learn:** "Nothing happened" and "we do not know" are different facts.
+
+## E-020: The verifier was right and the test was wrong
+Solved, 2026-12-30, phase 3
+
+**Symptom:** A test expected the claim "sent on 91% of the money" to pass, but the verifier rejected it.
+**Cause:** The test cited `F2`, which belonged to another account in that run.
+**Fix:** The test now follows the money of the right account first.
+**Learn:** When a check fails, first ask whether it has found something true.
+
+## E-021: Tests that really waited
+Solved, 2026-12-30, phase 3
+
+**Symptom:** One test took 60 seconds, and the API tests looked as if they were stuck.
+**Cause:** The usage limiter really paused for a minute, and each test stored three passwords with a deliberately slow method.
+**Fix:** Tests use a clock that jumps ahead and a fast password setting. The real setting has its own test.
+**Check:** The API tests now take 14 seconds.
+**Learn:** Let tests control time. Slow tests stop being run.
+
+## E-022: Docker Desktop closed while starting
+Open, 2026-12-30
+
+**Symptom:** Docker Desktop did not stay open when the assistant started it. It worked when the owner opened it.
+**Cause:** Unknown. The log shows a normal shutdown and no error.
+**Workaround:** Open Docker Desktop by hand before running anything.
+**Learn:** Write down a problem even when you cannot explain it yet.

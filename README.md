@@ -4,7 +4,7 @@
 
 Spur is a learning project. The goal is to turn raw transaction alerts into evidence-backed case files, with a human making every decision. It runs on synthetic data and makes no claim to catch real criminals.
 
-Current state: phases 1 and 2 of 7 are built: the database, data loading, label protection, and a risk model that raises alerts. The AI agents and the user interface do not exist yet. See [the plan](docs/plan.md).
+Current state: phases 1 to 3 of 7 are built: the database, a risk model that raises alerts, and one AI agent that investigates a case until a person decides. The agent has so far run only with a fake model that follows fixed rules, so nothing is known yet about its quality. The agent team and the user interface do not exist yet. See [the plan](docs/plan.md).
 
 ## Run it
 
@@ -57,6 +57,19 @@ uv run --group gnn python -m ml.report
 ```
 
 On 3.45 million simulated payments from a separate dataset that the models had never seen, 59.0% of alerts were laundering, and they covered 62.4% of all laundering. The [report](docs/reports/phase2_risk_model.md) has every comparison, the confidence intervals and the limits.
+
+## Investigate cases
+
+After the risk model has raised alerts, group them into cases and create your first user. It asks for a password.
+
+```
+uv run python -m spur.cases.build
+uv run python -m spur.api.add_user your-name analyst
+```
+
+Open http://127.0.0.1:8000/docs to see and try every request. The roles are `analyst` (investigates and decides), `manager` (reads cases and history) and `admin` (manages users).
+
+By default the agent uses the fake model. To use a real one, put your own key in `.env`, set `SPUR_LLM_PROVIDERS=groq` (or `groq,gemini`), and run `docker compose up -d`. If your `.env` is from an older version, run `uv run python -m data_tools.init_env` first to add the new settings.
 
 ## Test
 

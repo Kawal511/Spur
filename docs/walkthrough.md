@@ -1,7 +1,7 @@
 # Spur Explained, Step by Step
 
 A plain-language guide to how Spur will work and why.
-Status: phases 1 and 2 are built. Each later phase starts with a briefing and the owner's go-ahead.
+Status: phases 1 to 3 are built. Each later phase starts with a briefing and the owner's go-ahead.
 
 - Technical design and phases: [plan.md](plan.md)
 - Reasoning behind each choice: [decisions.md](decisions.md)
@@ -38,7 +38,8 @@ Banks flag suspicious transactions, but many alerts are false alarms and each on
 | Decision and error logs | Started |
 | Phase 1: database, loader, label lock, synthetic data, tests | Built |
 | Phase 2: risk model, alerts and [report](reports/phase2_risk_model.md) | Built |
-| Phases 3 to 7 | Not started |
+| Phase 3: cases, tools, one agent, verifier, approval, API and login | Built, tested with a fake model |
+| Phases 4 to 7 | Not started |
 
 ## 3. The data
 
@@ -129,6 +130,8 @@ On 3.45 million payments from HI-Medium, a separate dataset the models had never
 
 X might trigger 10 alerts. The case builder joins alerts that share accounts or money flow within 72 hours, so the analyst sees one case and not 10.
 
+In our data, 1,976 alerts became 1,053 cases, and 845 of them hold just one alert.
+
 **The trap:** a very busy account touches thousands of others. We do not join through those, or unrelated alerts would merge into one giant case.
 
 ### Step 4: Start the investigation (phase 3)
@@ -141,6 +144,19 @@ X might trigger 10 alerts. The case builder joins alerts that share accounts or 
 **Why:** an investigation could take minutes, and a web request should not stay open that long. Jobs in a table also survive a restart.
 
 ### Step 5: The agents work (phases 3 and 4)
+
+**Built in phase 3:** one agent does the whole investigation. It can use six tools, and each answer is saved as numbered evidence:
+
+| Tool | Question it answers |
+|---|---|
+| `account_history` | Is this account behaving differently from before? |
+| `list_payments` | What are its newest or largest payments? |
+| `money_trail` | How much of the money left within 24 hours, and to whom? |
+| `find_patterns` | Do the alerts form a known shape, such as fan-in or a cycle? |
+| `customer_profile` | What kind of business is this? |
+| `check_watchlist` | Is an owner's name on the watchlist? |
+
+**Planned for phase 4:** the full team below.
 
 A router made of plain rules picks the path. A simple case goes to one triage agent. A complex case, like ours, goes to the full team:
 
@@ -167,11 +183,15 @@ Suppose an agent says "91% of the money left within 6 hours" and cites some tran
 
 A claim that fails is removed from the report and saved with the reason.
 
+**How code finds the right number:** each tool result has named facts, such as `F2.sent_on_percent = 91.0`. The agent must cite them. The verifier runs the same tool again and compares, then checks that every number and date in the sentence is in the cited evidence.
+
 ### Step 7: A person decides (phase 3)
 
 The report recommends close, monitor or escalate, and then the system pauses. Its state is saved in PostgreSQL, so the analyst can come back tomorrow. They approve, edit or reject with a reason, which goes into an audit log that the app can add to but never change.
 
 **Why:** a wrong accusation harms a real person, so no agent can close a case.
+
+**What if the worker crashes?** LangGraph saves the state after every step. We killed the worker in the middle of a real case. After a minute, another worker took over, continued from the last saved step and finished, with nothing recorded twice.
 
 ### The three main ideas
 
@@ -265,7 +285,7 @@ These answers describe the design. Present them as results only after the parts 
 
 | Question | Recommendation |
 |---|---|
-| Which LLM runs the phase 5 evaluation? | Decide after phase 3, when real token use is known |
+| Which LLM runs the phase 5 evaluation? | Decide after the first cases with a real model, when real token use is known |
 
 Accepted on 28 December 2026: postponing five features, business profiles, and the split by days.
 

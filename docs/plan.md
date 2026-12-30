@@ -1,6 +1,6 @@
 # Spur: Backend Design and Seven-Phase Plan
 
-Status: approved on 28 December 2026. Phases 1 and 2 are built; phase 3 waits for its briefing.
+Status: approved on 28 December 2026. Phases 1 to 3 are built. Phase 3 has run only with the fake model so far (D-046).
 Reasoning for each choice is in [decisions.md](decisions.md) (D-numbers). Problems are in [error.md](error.md) (E-numbers).
 
 ## 1. The seven phases
@@ -69,8 +69,9 @@ The raw data folder contains labels, so it is never mounted into the API or work
 | Schema | Tables |
 |---|---|
 | `core` | `data_loads`, `banks`, `entities`, `accounts`, `transactions`, `entity_profiles`, `payment_notes`, `watchlist` (last three synthetic) |
-| `ops` | `alerts`, `cases`, `case_alerts`, `case_accounts`, `jobs`, `agent_runs`, `tool_calls`, `findings`, `reports`, `decisions`, `audit_events`, `users`, `sessions`, `model_versions` |
+| `ops` | `alerts`, `cases`, `case_alerts`, `case_accounts`, `jobs`, `agent_runs`, `tool_calls`, `llm_calls`, `llm_cache`, `findings`, `reports`, `decisions`, `audit_events`, `users`, `sessions`, `model_versions` |
 | `eval` | `case_sets`, `runs`, `results`, `human_labels` |
+| `checkpoints` | LangGraph's saved states |
 | `ground_truth` | `laundering_transactions`, `schemes`, `scheme_transactions`, `watchlist_matches` |
 
 - An account is identified by **normalised bank ID plus account number** (D-004).
@@ -124,7 +125,7 @@ flowchart TD
 
 **Verifier order:** the evidence ID exists, then it is in this case's ledger, then code recomputes the numbers, and only then an LLM checks that the claim follows. A failed claim is removed from the report and stored with the reason.
 
-**Resume safety:** LangGraph re-runs a paused node from its start. The approval node therefore does nothing except pause; saving the decision is a separate node with a unique key, so a repeat cannot record it twice.
+**Resume safety:** LangGraph re-runs a paused node from its start. The approval node therefore does nothing except pause. The API saves the decision, and a separate node applies it, so a repeat changes nothing (D-044).
 
 **Limits per case:** maximum steps, tool calls and tokens, and one planner retry. Reaching a limit gives a partial report, not a crash.
 
@@ -154,13 +155,14 @@ Recall is reported separately for schemes that began before day 9 and those that
 | Seeded-error test | Does the verifier catch mistakes? | Insert known false claims and count how many are caught |
 | LLM judge | Is the report clear, and does the reasoning follow? | A scored rubric, used only where code cannot decide |
 | Judge calibration | Can the judge be trusted? | You label about 40 reports; measure agreement with Cohen's kappa |
+| Hidden evidence | Does the agent use its evidence? | Hide the key payments and see whether the conclusion changes (D-049) |
 | Ablation | Does each agent earn its cost? | Remove the defence agent or verifier and compare |
 | Stability | Is it consistent? | Run a subset three times and measure agreement |
 | Security eval | Can payment notes hijack it? | At least 50 injection cases, with and without defences |
 | Error analysis | Why does it fail? | Read failures, name the causes, count them |
 
 ### Systems compared
-ML only, single agent, full team, team without defence, team without verifier, routed system. All use the same cases, model and tools.
+ML only, single agent, full team, team without defence, team without verifier, routed system. All use the same cases, model, tools and token budget. Two simple rules are added: escalate everything, and escalate any case with several alerts (D-049).
 
 ### Statistics
 - Bootstrap 95% confidence intervals on every headline number.

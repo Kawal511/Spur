@@ -99,7 +99,7 @@ Accepted, 2026-12-28, phases 3 and 4
 **Problem:** Multi-agent systems cost more and fail in more ways.
 **Decision:** Build a complete single-agent system first, then add the team using the same tools and verifier.
 **Why:** The single agent is the baseline. Without it, we could not say whether the team helps.
-**Implementation:** Not built yet.
+**Implementation:** The single agent is in `backend/spur/agents/single.py`. The team comes in phase 4.
 **Learn:** A result means little without a fair comparison.
 
 ## D-009: Move five features after phase 7
@@ -117,7 +117,7 @@ Accepted, 2026-12-28, phases 3 and 4
 **Problem:** LLMs make mistakes with numbers and can invent facts.
 **Decision:** Totals, ratios, pattern detection, name matching and routing use code. LLMs plan, interpret and write.
 **Why:** Code gives the same exact answer each time, costs no tokens and can be unit tested.
-**Implementation:** Not built yet.
+**Implementation:** `backend/spur/tools` calculates, `backend/spur/agents` asks the model.
 **Learn:** Use an LLM only where a normal function cannot do the job.
 
 ## D-011: Every claim needs evidence that a tool really returned
@@ -136,7 +136,7 @@ Accepted, 2026-12-28, phase 3
 **Decision:** All LLM calls go through one client that handles providers, retries, caching, logging and a mock for tests.
 **Why:** Tests must not use quota, and repeated evaluation runs should reuse saved answers. Switching provider becomes a setting.
 **Caution:** The cache must be off when measuring stability, or repeated runs would agree falsely.
-**Implementation:** Not built yet.
+**Implementation:** `backend/spur/llm`. See D-046.
 **Learn:** Put unreliable outside services behind one interface that you control.
 
 ## D-013: Use a Postgres table as the job queue
@@ -146,7 +146,7 @@ Accepted, 2026-12-28, phase 3
 **Decision:** The API adds a row to `jobs`, and a separate worker claims it with `SELECT ... FOR UPDATE SKIP LOCKED`.
 **Why:** We already run Postgres, and jobs survive a restart. The lock stops two workers taking the same job.
 **Alternatives:** Redis with Celery is common, but adds another service that this workload does not need.
-**Implementation:** Not built yet.
+**Implementation:** Table `ops.jobs` and `backend/spur/worker.py`.
 **Learn:** Add infrastructure when a need is shown, not in advance.
 
 ## D-014: Use server-side sessions in secure cookies for login
@@ -157,7 +157,7 @@ Accepted, 2026-12-28, phase 3
 **Why:** A session can be cancelled at once, page scripts cannot read the cookie, and browsers send it automatically with live progress streams.
 **Alternatives:** JWTs avoid a database lookup, but are harder to cancel before they expire.
 **Cost:** Cookies need protection against cross-site request forgery, so we will add it.
-**Implementation:** Not built yet.
+**Implementation:** `backend/spur/api/access.py`. Changes also need a token that only our own page knows.
 **Learn:** Security choices are trade-offs. Write down what you gave up.
 
 ## D-015: Compare the model with very simple baselines
@@ -433,3 +433,101 @@ Accepted, 2026-12-29, phase 2
 **How to say it honestly:** "Level with the best published result, while using only past payments." Not "the best", because the gap is smaller than our own margin of error and part of the by-row test covers day 8, which we used to choose ideas.
 **Main result:** Still the HI-Medium test in D-038, because that data was completely new.
 **Learn:** Compare like with like, then say how sure you are.
+
+## D-040: Group alerts into cases with code
+Accepted, 2026-12-30, phase 3
+
+**Problem:** One laundering scheme raises many alerts, and an analyst should see them together.
+**Decision:** Join alerts that share an account within 72 hours. Never join through an account with more than 100 partners, and never make a case larger than 50 accounts.
+**Why:** The rule is exact, free and always gives the same answer. An LLM would add cost and doubt.
+**Result:** 1,976 alerts became 1,053 cases. 845 hold one alert, and the largest holds 52 alerts and 27 accounts. The two safety limits were never reached, because the busiest account has 71 partners.
+**What the labels show (days 7 and 8 only):** Of 150 cases with several alerts, 139 were all laundering. Of single alerts, 24% were. Day 7 also tuned the risk model, so these figures are a little optimistic.
+**Implementation:** `backend/spur/cases/grouping.py` and `build.py`.
+**Learn:** Look at the groups before you design what comes after them. Here, most cases need a decision about one payment.
+
+## D-041: Show the agent its evidence, not its chat history
+Accepted, 2026-12-30, phase 3
+
+**Problem:** Agents usually send the whole conversation again at each step. That costs tokens, and each provider stores it in a different format.
+**Decision:** Every step sends one JSON document with the evidence collected so far, and the agent must answer by calling a tool.
+**Why:** It is shorter, works with any provider, and the saved state is simply the evidence.
+**If it gets too long:** The rows of the oldest results are left out first. The facts always stay.
+**Limits per case:** 5 turns, 12 tool calls and 40,000 tokens. Reaching one gives a partial report that says so.
+**Implementation:** `backend/spur/agents/single.py`.
+**Learn:** Decide what the model needs to see. Do not send everything because it is there.
+
+## D-042: Let agents see 24 hours after the last alert
+Accepted, 2026-12-30, phase 3
+
+**Problem:** The risk model sees only the past. A real analyst opens a case later and can see what happened next.
+**Decision:** Agents see payments up to 24 hours after the last alert, and never the misleading days after 10 September.
+**Why:** Seeing whether the money left is the point of an investigation.
+**Caution:** This is information the risk model did not have, so phase 5 must not credit it to clever reasoning. Cases near 10 September also have less to see.
+**How it is enforced:** Everything one case may see is loaded once, in `backend/spur/tools/snapshot.py`. Tools have no other way to reach the data, and accounts outside the case and its direct partners are refused.
+**Learn:** Put a limit in one place that everything must pass through.
+
+## D-043: Give every fact an ID, and calculate it again
+Accepted, 2026-12-30, phase 3
+
+**Problem:** A claim can cite a real payment and still state a wrong number.
+**Decision:** Tools return named facts, such as `F2.sent_on_percent`. A claim must cite the facts or payments that hold its numbers. The verifier repeats the tool call on fresh data and compares.
+**Checks, in order:** A tool returned this ID, the record exists, the fact comes out the same, every number and date in the sentence is in the cited evidence, and last a second model call judges whether the claim follows.
+**No answer means no:** A claim without a verdict is removed. Removed claims stay visible with the reason.
+**Limits:** Code proves that a number is real, not that it is used correctly: "14 senders" and "14 receivers" look the same to it. Only the second model call can catch that, and phase 5 will measure how often it does. Repeating a tool also cannot find a mistake in the tool itself, so tools have their own tests.
+**Learn:** Know exactly what each check proves, and what it does not.
+
+## D-044: Save the decision first, then wake the agent
+Accepted, 2026-12-30, phase 3
+
+**Problem:** The run is paused in the worker, but the analyst's decision arrives at the API. If the worker is down, the decision could be lost.
+**Decision:** The API saves the decision at once. A job then resumes the paused run, which applies it.
+**Why it is safe to repeat:** Each run can have only one decision, and each step of a run is recorded only once.
+**Rejecting:** The draft is discarded and the case returns to the queue. Approve and edit set an outcome.
+**Check:** Tests stop the worker after four different steps. A real worker process was also killed halfway, and another one finished the case with nothing repeated.
+**Learn:** Save what a person did before you do anything with it.
+
+## D-045: The agent may not recommend closing a high-risk case
+Accepted, 2026-12-30, phase 3
+
+**Problem:** On HI-Medium, alerts scored 80% or more were right 98.5% of the time. An agent that explains one away is probably wrong.
+**Decision:** If a case has an alert at 80% or more, "close" becomes "monitor", and the report shows the disagreement. A person can still close it.
+**Why in code:** A model can ignore an instruction. It cannot ignore a rule that runs after it.
+**Learn:** Limit an agent most where a mistake costs most.
+
+## D-046: Start with a fake model, then Groq with Gemini as backup
+Accepted, 2026-12-30, phase 3
+
+**Problem:** Free limits are small, and tests must not depend on them.
+**Decision:** The default is a fake model that follows fixed rules. Real models are `gpt-oss-120b` on Groq, then Gemini Flash-Lite, chosen in `.env`.
+**The fake model proves that the application works, not that an agent is good.** It cannot be combined with real models, so it can never step in silently. Every case shows which model was used.
+**Free limits on 2026-12-30:** Groq lists 100 requests, 200,000 tokens a day and 8,000 tokens a minute. Google shows its limits only inside an account, so ours are a cautious guess. Google may also use free requests to improve its products, which is acceptable because the data is synthetic.
+**Size of a case:** About 5,500 input tokens for a typical case and 7,900 at most in the first 32 trial cases. This is our own rough estimate with the fake model; real counts are still unknown.
+**Reaching a daily limit is not a failure:** the case waits, keeps its work, and continues later.
+**Learn:** Build against something predictable first, then connect the unpredictable part.
+
+## D-047: Three roles
+Accepted, 2026-12-30, phase 3
+
+**Decision:** Analysts investigate and decide. Managers read cases and their history, but cannot decide. Admins manage users and cannot see cases.
+**Why:** The person who checks the decisions should not be the one who makes them.
+**Also:** Passwords are stored as slow, salted hashes. Five wrong passwords pause sign-in for that name for 15 minutes, which also means that someone could lock a colleague out on purpose. That is acceptable for this project.
+**Learn:** Every security rule has a cost. Write it down.
+
+## D-048: Match watchlist names simply, and report the false leads
+Accepted, 2026-12-30, phase 3
+
+**Decision:** A possible match needs the same first name (or its initial), a surname at least 80% similar, and the same birth year.
+**Result on all customers:** It found all 50 planted names, but only 50 of its 102 matches were right. Recall is 100% and precision 49%.
+**Why we keep it:** These are the first results, without tuning. Missing a listed person is worse than an extra lead, and a match is shown only as a lead.
+**Limits:** The planted names were changed by our own generator, so real spelling differences may be harder.
+**Learn:** A perfect recall means little until you also show the precision.
+
+## D-049: Prepare a fair test for the agent
+Accepted, 2026-12-30, for phase 5
+
+**Problem:** The risk model is already strong, so an agent can look good by repeating it.
+**Decision:** Compare the agent with three rules that use no AI: "follow the risk score", "escalate everything", and "escalate any case with several alerts". Also hide the key payments and see whether the conclusion changes.
+**Already built:** A run can hide chosen payments from every tool.
+**Focus:** 699 of 1,053 cases have a highest score below 40%. Most alerts at that level are false alarms, so this is where an agent could help.
+**Postponed:** A second queue for payments below the alert limit. It would add many weak alerts before we know that the agent helps.
+**Learn:** Choose the opponents before you play, and include simple ones.
