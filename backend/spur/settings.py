@@ -18,3 +18,9 @@ class Settings(BaseSettings):
     agent_password: SecretStr | None = None
     pipeline_password: SecretStr | None = None
     synth_password: SecretStr | None = None
+    llm_providers: str = "fake"
+    groq_api_key: SecretStr | None = None
+    groq_model: str = "openai/gpt-oss-120b"
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-3.5-flash-lite"
+    cookie_secure: bool = True

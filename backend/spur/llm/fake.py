@@ -1,0 +1,104 @@
+"""A stand-in for a real model: free, instant and always the same.
+
+It follows fixed rules, so it proves that the application works, never that an agent is good.
+"""
+
+import json
+from typing import Any
+
+from spur.llm.types import BadReply, Reply, Request, ToolRequest
+
+
+class FakeModel:
+    name = "fake"
+    model = "fixed-rules-1"
+    requests_per_minute = 100_000
+    tokens_per_minute = 100_000
+
+    def ask(self, request: Request) -> Reply:
+        document = json.loads(request.document)
+        answers = {
+            "investigator": investigate,
+            "claim checker": check_claims,
+            "report writer": write_report,
+        }
+        if request.agent not in answers:
+            raise BadReply(f"The fake model does not know the agent {request.agent}")
+        calls = [
+            ToolRequest(name=name, arguments=inputs)
+            for name, inputs in answers[request.agent](document)
+        ]
+        return Reply(
+            tool_calls=calls, input_tokens=request.estimated_tokens(), output_tokens=len(calls) * 50
+        )
+
+
+Calls = list[tuple[str, dict[str, Any]]]
+
+
+def investigate(document: dict[str, Any]) -> Calls:
+    """Use every tool once, then turn the facts into simple sentences."""
+    evidence = document["evidence"]
+    if len(evidence) == 1 and not document["must_submit"]:
+        top = evidence[0]["highest_alerts"][0]
+        return [
+            ("money_trail", {"account": top["to"]}),
+            ("account_history", {"account": top["from"]}),
+            ("customer_profile", {"account": top["from"]}),
+            ("find_patterns", {}),
+            ("check_watchlist", {}),
+        ]
+    findings = []
+    for call in evidence:
+        number = call["call"]
+        facts = {name.split(".", 1)[1]: value for name, value in call["facts"].items()}
+        if call["tool"] == "case_overview":
+            findings.append({
+                "claim": f"The risk model gave the strongest alert {facts['highest_risk_percent']}%"
+                         f" across {facts['alerts']} alerts",
+                "stance": "suspicious" if facts["highest_risk_percent"] >= 50 else "neutral",
+                "evidence": [f"F{number}.highest_risk_percent", f"F{number}.alerts"],
+                "confidence": 0.8,
+            })  # fmt: skip
+        elif call["tool"] == "money_trail" and "sent_on_percent" in facts:
+            quick = facts["sent_on_percent"] >= 50
+            account = call["inputs"]["account"]
+            findings.append({
+                "claim": f"{account} sent on {facts['sent_on_percent']}% of the money it received"
+                         " within 24 hours",
+                "stance": "suspicious" if quick else "innocent",
+                "evidence": [f"F{number}.sent_on_percent", account],
+                "confidence": 0.7,
+            })  # fmt: skip
+        elif call["tool"] == "find_patterns":
+            findings.append({
+                "claim": f"The search found {facts['shapes_found']} network shapes around the"
+                         " alerts",
+                "stance": "suspicious" if facts["shapes_found"] else "innocent",
+                "evidence": [f"F{number}.shapes_found"],
+                "confidence": 0.6,
+            })  # fmt: skip
+        elif call["tool"] == "check_watchlist" and facts["possible_matches"]:
+            findings.append({
+                "claim": f"The watchlist check found {facts['possible_matches']} possible matches",
+                "stance": "suspicious",
+                "evidence": [f"F{number}.possible_matches"],
+                "confidence": 0.5,
+            })  # fmt: skip
+    return [("submit_findings", {"findings": findings})]
+
+
+def check_claims(document: dict[str, Any]) -> Calls:
+    verdicts = [
+        {"number": claim["number"], "supported": True, "why": "Fixed answer from the fake model"}
+        for claim in document["claims"]
+    ]
+    return [("judge_claims", {"verdicts": verdicts})]
+
+
+def write_report(document: dict[str, Any]) -> Calls:
+    findings = document["findings"]
+    against = sum(finding["stance"] == "suspicious" for finding in findings)
+    choice = "escalate" if against >= 2 else "monitor" if against else "close"
+    summary = ". ".join(finding["claim"] for finding in findings) + "."
+    return [("write_report", {"recommendation": choice, "summary": summary})]
