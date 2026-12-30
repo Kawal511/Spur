@@ -2,18 +2,31 @@ import logging
 from typing import Literal
 
 import psycopg
-from fastapi import FastAPI, Response, status
+from fastapi import FastAPI, Request, Response, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from spur.api import access, cases
 from spur.db.connection import connect
 
 logger = logging.getLogger("spur.api")
 app = FastAPI(title="Spur", description="Multi-Agent AML Investigation Platform")
+app.include_router(access.router)
+app.include_router(cases.router)
 
 
 class Health(BaseModel):
     status: Literal["ok", "unavailable"]
     message: str
+
+
+@app.exception_handler(psycopg.OperationalError)
+def database_unavailable(request: Request, error: psycopg.OperationalError) -> JSONResponse:
+    logger.error("Database problem during %s %s", request.method, request.url.path, exc_info=error)
+    return JSONResponse(
+        {"detail": "The database cannot be reached. Try again in a moment."},
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+    )
 
 
 @app.get("/health", responses={503: {"model": Health}})

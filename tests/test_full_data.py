@@ -91,3 +91,23 @@ def test_the_loaded_files_are_the_files_on_disk(full_db: str) -> None:
 def test_the_app_cannot_read_the_real_labels(full_db: str) -> None:
     with connect("app", full_db) as conn, pytest.raises(errors.InsufficientPrivilege):
         conn.execute("SELECT 1 FROM ground_truth.laundering_transactions")
+
+
+@pytest.mark.full_data
+def test_every_alert_is_in_exactly_one_case(full_db: str) -> None:
+    with connect("app", full_db) as conn:
+        version = conn.execute(
+            "SELECT model_version FROM ops.cases ORDER BY case_id DESC LIMIT 1"
+        ).fetchone()
+        if version is None:
+            pytest.skip("The cases are not built")
+        alerts, placed, largest = conn.execute(
+            """SELECT (SELECT count(*) FROM ops.alerts WHERE model_version = %(v)s),
+                      (SELECT count(*) FROM ops.case_alerts JOIN ops.cases USING (case_id)
+                       WHERE model_version = %(v)s),
+                      (SELECT max(n) FROM (SELECT count(*) AS n FROM ops.case_accounts
+                       GROUP BY case_id) AS sizes)""",
+            {"v": version[0]},
+        ).fetchone()
+    assert alerts == placed
+    assert largest <= 50

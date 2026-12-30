@@ -39,6 +39,7 @@ services:
       SPUR_DB_PORT: 5432
       SPUR_DB_NAME: ${SPUR_DB_NAME}
       SPUR_APP_PASSWORD: ${SPUR_APP_PASSWORD}
+      SPUR_COOKIE_SECURE: ${SPUR_COOKIE_SECURE:-true}
     ports: ["127.0.0.1:8000:8000"]
     mem_limit: 512mb
     depends_on:
@@ -47,6 +48,24 @@ services:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
       interval: 5s
       retries: 10
+
+  worker:
+    build: .
+    command: python -m spur.worker
+    restart: unless-stopped
+    environment:
+      SPUR_DB_HOST: db
+      SPUR_DB_PORT: 5432
+      SPUR_DB_NAME: ${SPUR_DB_NAME}
+      SPUR_APP_PASSWORD: ${SPUR_APP_PASSWORD}
+      SPUR_AGENT_PASSWORD: ${SPUR_AGENT_PASSWORD}
+      SPUR_LLM_PROVIDERS: ${SPUR_LLM_PROVIDERS:-fake}
+      SPUR_GROQ_API_KEY: ${SPUR_GROQ_API_KEY:-}
+      SPUR_GEMINI_API_KEY: ${SPUR_GEMINI_API_KEY:-}
+      LANGSMITH_TRACING: "false"
+    mem_limit: 512mb
+    depends_on:
+      setup: {condition: service_completed_successfully}
 
 volumes:
   db_data:

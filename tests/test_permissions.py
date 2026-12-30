@@ -38,11 +38,15 @@ def test_limited_roles_cannot_change_source_records(
         conn.execute(statement)
 
 
-def test_api_container_gets_no_other_password_and_no_files() -> None:
-    compose = Path("compose.yaml").read_text(encoding="utf-8")
-    api = compose.split("\n  api:\n", 1)[1].split("\nvolumes:\n", 1)[0]
-    assert set(re.findall(r"SPUR_\w+_PASSWORD(?=:)", api)) == {"SPUR_APP_PASSWORD"}
-    assert "volumes:" not in api
+@pytest.mark.parametrize(
+    ("service", "passwords"),
+    [("api", {"SPUR_APP_PASSWORD"}), ("worker", {"SPUR_APP_PASSWORD", "SPUR_AGENT_PASSWORD"})],
+)
+def test_containers_get_no_other_password_and_no_files(service: str, passwords: set[str]) -> None:
+    compose = Path("compose.yaml").read_text(encoding="utf-8").replace("\nvolumes:", "\n  end:")
+    part = re.split(r"\n  \w+:\n", compose.split(f"\n  {service}:\n", 1)[1])[0]
+    assert set(re.findall(r"SPUR_\w+_PASSWORD(?=:)", part)) == passwords
+    assert "volumes:" not in part
 
 
 def test_alerts_can_be_read_but_not_changed(loaded: str) -> None:
