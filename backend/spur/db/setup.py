@@ -4,7 +4,9 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
+from langgraph.checkpoint.postgres import PostgresSaver
 from psycopg import sql
+from psycopg.rows import dict_row
 
 from spur.db.connection import Role, connect, password_for
 from spur.settings import Settings
@@ -45,10 +47,24 @@ def migrate(db_name: str) -> None:
     command.upgrade(config, "head")
 
 
+def create_checkpoint_tables(db_name: str) -> None:
+    """Let LangGraph create its own tables, in a schema of their own that the worker can use."""
+    with connect("owner", db_name, autocommit=True) as conn:
+        conn.execute("CREATE SCHEMA IF NOT EXISTS checkpoints")
+        conn.execute("SET search_path TO checkpoints")
+        conn.row_factory = dict_row  # type: ignore[assignment]
+        PostgresSaver(conn).setup()  # type: ignore[arg-type]
+        conn.execute("GRANT USAGE ON SCHEMA checkpoints TO spur_app")
+        conn.execute(
+            "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA checkpoints TO spur_app"
+        )
+
+
 def main(db_name: str | None = None) -> None:
     name = db_name or Settings().db_name
     ensure_roles(name)
     migrate(name)
+    create_checkpoint_tables(name)
 
 
 if __name__ == "__main__":

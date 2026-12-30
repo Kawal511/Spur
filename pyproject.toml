@@ -6,6 +6,9 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic==1.20.1",
     "fastapi==0.169.1",
+    "httpx>=0.29.0",
+    "langgraph==1.3.6",
+    "langgraph-checkpoint-postgres==3.3.1",
     "psycopg[binary]==3.3.11",
     "pydantic-settings",
     "sqlalchemy==2.1.10",
@@ -61,4 +64,4 @@ ignore = ["S101"]
 "ml/report.py" = ["E402", "E501"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["conftest", "test_habits", "data_tools", "ml", "spur"]
+known-first-party = ["conftest", "story", "test_habits", "data_tools", "ml", "spur"]
