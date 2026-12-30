@@ -69,7 +69,7 @@ The raw data folder contains labels, so it is never mounted into the API or work
 | Schema | Tables |
 |---|---|
 | `core` | `data_loads`, `banks`, `entities`, `accounts`, `transactions`, `entity_profiles`, `payment_notes`, `watchlist` (last three synthetic) |
-| `ops` | `alerts`, `cases`, `case_alerts`, `case_accounts`, `jobs`, `agent_runs`, `tool_calls`, `llm_calls`, `llm_cache`, `findings`, `reports`, `decisions`, `audit_events`, `users`, `sessions`, `model_versions` |
+| `ops` | `alerts`, `cases`, `case_facts`, `case_alerts`, `case_accounts`, `jobs`, `agent_runs`, `tool_calls`, `llm_calls`, `llm_cache`, `findings`, `reports`, `decisions`, `audit_events`, `users`, `sessions`, `model_versions` |
 | `eval` | `case_sets`, `runs`, `results`, `human_labels` |
 | `checkpoints` | LangGraph's saved states |
 | `ground_truth` | `laundering_transactions`, `schemes`, `scheme_transactions`, `watchlist_matches` |
@@ -79,6 +79,8 @@ The raw data folder contains labels, so it is never mounted into the API or work
 - `tool_calls` is the evidence ledger: which tool ran, its inputs, and the record IDs it returned.
 
 ### API
+
+All addresses are below `/api`. The website is at `/` (D-063).
 
 | Endpoint | Purpose |
 |---|---|
@@ -91,7 +93,9 @@ The raw data folder contains labels, so it is never mounted into the API or work
 | `POST /cases/{id}/decision` | Approve, edit or reject, with a reason |
 | `POST /cases/{id}/questions`, `GET /cases/{id}/questions` | Ask the case, and read the answers |
 | `GET /cases/{id}/guide` | Cards about laundering methods with the same signs, and what our data cannot show |
-| `GET /evaluation/runs` | Stored results only |
+| `GET /cases/{id}/evidence` | Each piece of evidence with the view that fits it (D-064) |
+| `GET /runs`, `GET /cases/{id}/run` | Recorded steps, tool calls and claims of the agents (D-065) |
+| `GET /overview`, `/counts`, `/results` | Home page, totals and stored results |
 
 The backend is shaped for a usable frontend from the start:
 - Every agent step has a plain-language status, so the UI never shows only a spinner.
@@ -173,7 +177,7 @@ Recall is reported separately for schemes that began before day 9 and those that
 | Error analysis | Why does it fail? | Read failures, name the causes, count them |
 
 ### Systems compared
-ML only, single agent, full team, team without defence, team without verifier, routed system. All use the same cases, model, tools and token budget. Simple rules are added: escalate everything, and escalate any case with several alerts (D-049). A third one is harder to beat: close under 20%, escalate the rest (D-052).
+ML only, single agent, full team, team without defence, team without verifier, routed system. All use the same cases, model, tools and token budget. Simple rules are added: escalate everything, and escalate any case with several alerts (D-049). Two are harder to beat: close under 20% and escalate the rest (D-052), and escalate from 40% (D-062).
 
 ### Statistics
 - Bootstrap 95% confidence intervals on every headline number.

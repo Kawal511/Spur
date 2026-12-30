@@ -2,19 +2,21 @@
 
 import asyncio
 from collections.abc import AsyncIterable
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Header, HTTPException, Path, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from psycopg.rows import dict_row
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 from spur.agents.router import System
 from spur.api.access import Database, Person, role_needed
 from spur.cases import workflow
+from spur.cases.describe import Pattern
+from spur.currency import in_usd
 from spur.db.connection import connect
 
 READERS = ("analyst", "manager")
@@ -46,6 +48,12 @@ class CaseSummary(BaseModel):
     first_alert_at: datetime
     last_alert_at: datetime
     recommendation: workflow.Outcome | None
+    name: str | None
+    pattern: Pattern | None
+    key_fact: str | None
+    flagged_usd: int | None
+    size: int | None
+    hours: float | None
 
 
 class CasePage(BaseModel):
@@ -76,6 +84,14 @@ class Usage(BaseModel):
     output_tokens: int
 
 
+class DecisionView(BaseModel):
+    username: str
+    action: workflow.Action
+    outcome: workflow.Outcome | None
+    reason: str
+    decided_at: datetime
+
+
 class CaseDetail(CaseSummary):
     run_id: UUID | None
     system: System | None
@@ -83,6 +99,8 @@ class CaseDetail(CaseSummary):
     usage: Usage
     alert_list: list[AlertView]
     report: Report | None
+    decision: DecisionView | None
+    visible_until: datetime
     disclaimer: str = "Synthetic data. AI drafts can be wrong until a person has reviewed them."
 
 
@@ -106,6 +124,13 @@ class PaymentView(BaseModel):
     payment_format: str
     note: str | None
     is_alert: bool
+    from_owner: str
+    to_owner: str
+
+    @computed_field
+    @property
+    def about_usd(self) -> float:
+        return round(in_usd(float(self.paid), self.paid_currency), 2)
 
 
 class Graph(BaseModel):
@@ -162,13 +187,15 @@ class DecisionSaved(BaseModel):
 
 SUMMARY = """
 SELECT c.case_id, c.status, round((100 * c.risk)::numeric, 1)::float8 AS risk_percent, c.risk,
-    c.first_alert_at, c.last_alert_at,
+    c.first_alert_at, c.last_alert_at, c.visible_until,
     (SELECT count(*) FROM ops.case_alerts a WHERE a.case_id = c.case_id) AS alerts,
     (SELECT count(*) FROM ops.case_accounts a WHERE a.case_id = c.case_id) AS accounts,
-    latest.run_id, latest.settings, latest.system, report.recommendation
+    latest.run_id, latest.system, report.recommendation,
+    f.name, f.pattern, f.key_fact, f.flagged_usd, f.size, f.hours::float8 AS hours
 FROM ops.cases c
+LEFT JOIN ops.case_facts f ON f.case_id = c.case_id
 LEFT JOIN LATERAL (
-    SELECT run_id, settings, system FROM ops.agent_runs r WHERE r.case_id = c.case_id
+    SELECT run_id, system FROM ops.agent_runs r WHERE r.case_id = c.case_id
     ORDER BY created_at DESC LIMIT 1
 ) latest ON true
 LEFT JOIN LATERAL (
@@ -180,12 +207,18 @@ ORDERS = {
     "risk": "c.risk DESC, c.case_id",
     "newest": "c.last_alert_at DESC, c.case_id",
     "oldest": "c.last_alert_at, c.case_id",
+    "amount": "f.flagged_usd DESC NULLS LAST, c.case_id",
+    "fastest": "f.hours NULLS LAST, c.case_id",
 }
 PAYMENTS = """
 SELECT t.transaction_id, t.occurred_at, t.from_account_id, t.to_account_id,
     trim_scale(t.amount_paid)::text AS paid, t.paid_currency::text,
     trim_scale(t.amount_received)::text AS received, t.received_currency::text,
-    t.payment_format::text, n.note, a.alert_id IS NOT NULL AS is_alert
+    t.payment_format::text, n.note, a.alert_id IS NOT NULL AS is_alert,
+    (SELECT p.display_name FROM core.accounts o JOIN core.entity_profiles p USING (entity_id)
+        WHERE o.account_id = t.from_account_id) AS from_owner,
+    (SELECT p.display_name FROM core.accounts o JOIN core.entity_profiles p USING (entity_id)
+        WHERE o.account_id = t.to_account_id) AS to_owner
 FROM ops.cases c
 CROSS JOIN LATERAL (
     SELECT t.* FROM ops.case_accounts m JOIN core.transactions t
@@ -213,31 +246,66 @@ def find_case(db: Database, case_id: int) -> dict[str, Any]:
     return found[0] | {"risk_word": risk_word(found[0]["risk"])}
 
 
+class CaseFilter(BaseModel):
+    """What a person chose above a list of cases."""
+
+    status: Status | None = None
+    risk: RiskWord | None = None
+    pattern: Pattern | None = None
+    day: date | None = None
+    q: str = Field(default="", max_length=80, description="Part of a name, or a case number")
+
+    def where(self) -> tuple[str, dict[str, Any]]:
+        """Only cases of the newest risk model. The words are values, never part of the query."""
+        parts = [
+            """c.model_version = (
+                SELECT model_version FROM ops.cases ORDER BY case_id DESC LIMIT 1)"""
+        ]
+        values: dict[str, Any] = {}
+        if self.status:
+            parts.append("c.status = %(status)s")
+            values["status"] = self.status
+        if self.risk:
+            parts.append("c.risk >= %(low)s AND c.risk < %(high)s")
+            values["low"], values["high"] = RISK_BANDS[self.risk]
+        if self.pattern:
+            parts.append("f.pattern = %(pattern)s")
+            values["pattern"] = self.pattern
+        if self.day:
+            parts.append("c.last_alert_at::date = %(day)s")
+            values["day"] = self.day
+        if words := self.q.strip().lower().removeprefix("case ").strip():
+            parts.append("(strpos(lower(f.name), %(words)s) > 0 OR c.case_id::text = %(words)s)")
+            values["words"] = words
+        return " AND ".join(parts), values
+
+
+Chosen = Annotated[CaseFilter, Depends()]
+
+
+def summaries(db: Database, tail: str, values: dict[str, Any]) -> list[CaseSummary]:
+    found = rows(db, f"{SUMMARY} {tail}", values)
+    return [CaseSummary(**row, risk_word=risk_word(row["risk"])) for row in found]
+
+
 @router.get("")
 def list_cases(
     db: Database,
-    status: Status | None = None,
-    risk: RiskWord | None = None,
-    order: Literal["risk", "newest", "oldest"] = "risk",
+    chosen: Chosen,
+    order: Literal["risk", "newest", "oldest", "amount", "fastest"] = "risk",
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
 ) -> CasePage:
     """Show the cases of the newest risk model."""
-    where = """c.model_version = (
-        SELECT model_version FROM ops.cases ORDER BY case_id DESC LIMIT 1)"""
-    values: dict[str, Any] = {"limit": limit, "offset": offset, "status": status}
-    if status:
-        where += " AND c.status = %(status)s"
-    if risk:
-        where += " AND c.risk >= %(low)s AND c.risk < %(high)s"
-        values["low"], values["high"] = RISK_BANDS[risk]
-    total = rows(db, f"SELECT count(*) AS n FROM ops.cases c WHERE {where}", values)[0]["n"]  # noqa: S608
-    found = rows(
+    where, values = chosen.where()
+    total = rows(
         db,
-        f"{SUMMARY} WHERE {where} ORDER BY {ORDERS[order]} LIMIT %(limit)s OFFSET %(offset)s",
+        f"""SELECT count(*) AS n FROM ops.cases c
+            LEFT JOIN ops.case_facts f USING (case_id) WHERE {where}""",  # noqa: S608
         values,
-    )
-    cases = [CaseSummary(**row, risk_word=risk_word(row["risk"])) for row in found]
+    )[0]["n"]
+    tail = f"WHERE {where} ORDER BY {ORDERS[order]} LIMIT %(limit)s OFFSET %(offset)s"
+    cases = summaries(db, tail, values | {"limit": limit, "offset": offset})
     return CasePage(total=total, cases=cases)
 
 
@@ -275,12 +343,19 @@ def get_case(case_id: CaseId, db: Database) -> CaseDetail:
            WHERE run_id = %s ORDER BY name""",
         (case["run_id"],),
     )
+    decisions = rows(
+        db,
+        """SELECT username, action, outcome, reason, decided_at
+           FROM ops.decisions JOIN ops.users USING (user_id) WHERE run_id = %s""",
+        (case["run_id"],),
+    )
     return CaseDetail(
         **case,
         models=[row["name"] for row in models],
         usage=Usage(**usage),
         alert_list=[AlertView(**row) for row in alerts],
         report=Report(**reports[0]) if reports else None,
+        decision=DecisionView(**decisions[0]) if decisions else None,
     )
 
 

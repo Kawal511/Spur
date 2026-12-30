@@ -4,7 +4,7 @@
 
 Spur is a learning project. The goal is to turn raw transaction alerts into evidence-backed case files, with a human making every decision. It runs on synthetic data and makes no claim to catch real criminals.
 
-Current state: phases 1 to 4 of 7 are built: the database, a risk model that raises alerts, and AI agents that investigate a case until a person decides. Simple cases go to one agent, the others to a team. The tools to evaluate the agents are built as well, but the evaluation has not been run, so their quality is not known yet. The user interface does not exist yet. See [the plan](docs/plan.md).
+Current state: the database, a risk model that raises alerts, AI agents that investigate a case until a person decides, and a website to work in are built. Simple cases go to one agent, the others to a team. The tools to evaluate the agents are built as well, but only small practice runs have been done. The final evaluation has not been run, so the quality of the agents is not known yet. See [the plan](docs/plan.md).
 
 ## Run it
 
@@ -18,13 +18,13 @@ cd Spur
 uv run python -m data_tools.init_env
 ```
 
-Start the database and API:
+Start the database, the website and the API:
 
 ```
 docker compose up -d --build
 ```
 
-Check it at http://127.0.0.1:8000/health.
+Check it at http://127.0.0.1:8000/api/health.
 
 ## Load the data
 
@@ -67,9 +67,28 @@ uv run python -m spur.cases.build
 uv run python -m spur.api.add_user your-name analyst
 ```
 
-Open http://127.0.0.1:8000/docs to see and try every request. The roles are `analyst` (investigates and decides), `manager` (reads cases and history) and `admin` (manages users).
+Then sign in at http://127.0.0.1:8000. The API below `/api` has its own help page at http://127.0.0.1:8000/api/docs. The roles are `analyst` (investigates and decides), `manager` (reads cases and history) and `admin` (manages users).
 
 By default the agent uses the fake model. To use a real one, put your own key in `.env`, set `SPUR_LLM_PROVIDERS=groq` (or `groq,gemini`), and run `docker compose up -d`. If your `.env` is from an older version, run `uv run python -m data_tools.init_env` first to add the new settings.
+
+## Website
+
+You only need this to change the website, together with [Node.js](https://nodejs.org/) 22. This opens it at http://127.0.0.1:5173 and uses the API that is already running:
+
+```
+cd frontend
+npm ci
+npm run dev
+```
+
+After a change to the API, make its description and the types again, from the project folder:
+
+```
+uv run python -m spur.api.schema
+npm --prefix frontend run types
+```
+
+Check it with `npm run check` and `npm test` in the `frontend` folder.
 
 ## Evaluate the agents
 

@@ -696,3 +696,36 @@ These are totals from the practice days, never the label of a case.
 
 **New rule to beat:** "escalate from 40%". On the practice days it was right in 93% of cases, against 75% for "close under 20%, escalate the rest". The agents have little room to improve on it.
 **Learn:** A guard that stops true statements costs as much trust as one that lets false ones through. Measure both.
+
+## D-063: React website, served by the API at one address
+Accepted, 2026-12-31, phase 6
+
+**Decision:** React and TypeScript, built with Vite. The website is at `/` and the API below `/api`, from the same container.
+**Why:** With one address the sign-in cookie can stay strict, and no other website needs permission to call our API. There is one thing to start, not two.
+**Safety:** The browser may load only our own files, fonts included. The API's own help page at `/api/docs` is the exception, because it loads files from outside.
+**Types:** The TypeScript types are made from the API's own description. A test fails if they are out of date.
+**Learn:** Generate what two sides must agree on. Do not type it twice.
+
+## D-064: Our code chooses the chart, not the AI
+Accepted, 2026-12-31, phase 6
+
+**Decision:** Each piece of evidence gets a view that fits it: bands for a split, a time line for money that is passed on, a fan for many senders, a table for customers. Fixed rules choose the view from the records a claim cites, and draw it from the database.
+**Why:** The AI could choose a misleading chart or make up a number in it. Rules cost no extra AI tokens and give the same view every time.
+**Price:** A new kind of evidence needs a new rule. Until then it gets the general view.
+**Learn:** "Generative" can mean that the page adapts to the data. It does not have to mean that a model writes the page.
+
+## D-065: Show recorded steps, not made-up thinking
+Accepted, 2026-12-31, phase 6
+
+**Decision:** The agents page plays back the real steps, tool calls and claims at reading speed, even if the run took two seconds. It can be paused, sped up or skipped. The chat shows only calls that happened.
+**Why:** The owner asked to follow the agents. Invented "thinking" text would look alive but would be false in an audit.
+**Limit:** The order and content are real, the speed is not. The page says so, and shows the measured time beside it.
+**Learn:** An animation is also a claim. Say what in it is real.
+
+## D-066: Give every case a name and a pattern by fixed rules
+Accepted, 2026-12-31, phase 6
+
+**Decision:** Each case gets a name, a pattern (such as "Passed on" or "Split and joined") and one key fact, stored in `ops.case_facts` when the cases are built.
+**Why:** The home page can group cases before any agent has run, and without AI cost.
+**Limit:** A pattern is a shape, not a verdict. For 746 of 1,053 cases our rules found none, and 75 of those have a high risk score. The home page says this.
+**Learn:** Show what your rules missed. An empty group is information too.

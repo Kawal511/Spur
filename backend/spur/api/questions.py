@@ -9,6 +9,7 @@ from pydantic import BaseModel, BeforeValidator, Field
 from spur.agents.records import add_event
 from spur.api.access import Database, Person, role_needed
 from spur.api.cases import READERS, CaseId, find_case, rows
+from spur.api.views import View, choose, draw, read_calls
 from spur.cases.workflow import lock_case
 
 MAX_QUESTIONS = 20
@@ -31,6 +32,12 @@ class QuestionSaved(BaseModel):
     message: str
 
 
+class AnswerStep(BaseModel):
+    agent: Literal["case answers", "claim checker"]
+    model: str
+    milliseconds: int
+
+
 class QuestionView(BaseModel):
     question_id: int
     question: str
@@ -41,6 +48,8 @@ class QuestionView(BaseModel):
     username: str
     asked_at: datetime
     answered_at: datetime | None
+    steps: list[AnswerStep]
+    view: View | None
 
 
 @router.post("/{case_id}/questions", status_code=status.HTTP_202_ACCEPTED)
@@ -89,13 +98,29 @@ def ask_question(
 
 @router.get("/{case_id}/questions")
 def get_questions(case_id: CaseId, db: Database) -> list[QuestionView]:
+    """Show each question with the model calls that really happened for it, and a fitting view."""
     find_case(db, case_id)
     found = rows(
         db,
-        """SELECT question_id, question, status, answer, evidence, notices, username, asked_at,
-               answered_at
-           FROM ops.questions JOIN ops.users USING (user_id)
+        """SELECT question_id, run_id, question, status, answer, evidence, notices, username,
+               asked_at, answered_at,
+               (SELECT coalesce(jsonb_agg(jsonb_build_object('agent', agent, 'model', model,
+                    'milliseconds', milliseconds) ORDER BY llm_call_id), '[]')
+                FROM ops.llm_calls m WHERE m.run_id = q.run_id
+                    AND agent IN ('case answers', 'claim checker')
+                    AND called_at BETWEEN q.asked_at AND coalesce(q.answered_at, now())) AS steps
+           FROM ops.questions q JOIN ops.users USING (user_id)
            WHERE case_id = %s ORDER BY question_id""",
         (case_id,),
     )
-    return [QuestionView(**row) for row in found]
+    ledgers = {row["run_id"]: read_calls(db, row["run_id"]) for row in found}
+    return [
+        QuestionView(**row, view=answer_view(db, case_id, row, ledgers[row["run_id"]]))
+        for row in found
+    ]
+
+
+def answer_view(db: Database, case_id: int, row: dict[str, Any], calls: dict) -> View | None:
+    """An answer without evidence gets no picture."""
+    ids = [item["id"] for item in row["evidence"]]
+    return draw(db, case_id, choose(ids, calls), calls) if ids else None

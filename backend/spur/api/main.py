@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request, Response, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from spur.api import access, cases, guide, questions
+from spur.api import access, cases, guide, overview, questions, runs, views
 from spur.db.connection import connect
 
 logger = logging.getLogger("spur.api")
@@ -15,6 +15,9 @@ app.include_router(access.router)
 app.include_router(cases.router)
 app.include_router(questions.router)
 app.include_router(guide.router)
+app.include_router(views.router)
+app.include_router(runs.router)
+app.include_router(overview.router)
 
 
 class Health(BaseModel):

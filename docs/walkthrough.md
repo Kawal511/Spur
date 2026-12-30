@@ -40,8 +40,9 @@ Banks flag suspicious transactions, but many alerts are false alarms and each on
 | Phase 2: risk model, alerts and [report](reports/phase2_risk_model.md) | Built |
 | Phase 3: cases, tools, one agent, verifier, approval, API and login | Built, and tried on a few real cases |
 | Phase 4: agent team, router, ask-the-case, defence against hidden instructions | Built, and tried on three real cases |
-| Phase 5: exam, graders, statistics, planted claims, rating page | Tools built and tested with the fake model. The exam has not been run |
-| Phases 4 to 7 | Not started |
+| Phase 5: exam, graders, statistics, planted claims, rating page | Built. Two small practice exams done (8 and 16 cases). The final exam has not been run |
+| Phase 6: website | Built |
+| Phase 7: final testing and release | Not started |
 
 ## 3. The data
 
@@ -228,7 +229,7 @@ Practice cases are used from phase 3 onward, so problems show up early. Phase 5 
 
 ### 6.3 Compare systems
 
-The same cases go through the single agent, the full team, the team without defence, the team without claim check, the routed system, and four simple rules without AI. The hardest rule to beat is "close under 20%, escalate the rest". Removing a part to see whether it mattered is called an **ablation**. If removing the defence agent changes nothing, it is not earning its cost.
+The same cases go through the single agent, the full team, the team without defence, the team without claim check, the routed system, and simple rules without AI. The hardest rule to beat is "escalate from 40%" (D-062). Removing a part to see whether it mattered is called an **ablation**. If removing the defence agent changes nothing, it is not earning its cost.
 
 ### 6.4 Test the verifier and the security
 
@@ -247,23 +248,29 @@ If the single agent matches the team at a lower cost, we report that. It is stil
 
 ## 7. The frontend (phase 6)
 
-| Screen | What the analyst does there |
+| Page | What the analyst does there |
 |---|---|
-| Alert queue | Sees cases sorted by risk and picks one |
-| Case page (main) | Sees the money-flow graph, timeline, evidence for and against, question box and draft report |
-| Review panel | Approves, edits or rejects, with a reason |
-| Evaluation | Sees the real phase 5 results |
-| Audit trail | Sees everything that happened in a case |
+| Home | Sees what is waiting, and the cases grouped by what the money did |
+| Case overview | Sees the money trace, the accounts and the suggestion of the AI |
+| Evidence, one page each | Sees one piece of evidence, why it matters and what could explain it |
+| Decide | Escalates, monitors or closes with a reason, or rejects the draft |
+| Agents | Follows the recorded steps of the agents, live or played back |
+| Ask a question | Asks about the case and sees the answer with a fitting drawing |
+| History | Sees everything that happened in the case |
+| Results | Sees the measured results. The final result of the agents is still missing |
+| People | Lets an administrator add people and stop their sign-in |
 
-**The key interaction:** clicking a claim highlights its transactions in the graph, so the analyst can check the AI and not just trust it.
+**The key idea:** one question per page. The first design showed everything at once and was hard to read.
 
-The live monitor screen belongs to live replay, one of the five features proposed for later.
+**Who draws the charts?** Our code does. The agent names its evidence, and rules choose the view and read the numbers from the database. So the AI cannot invent a number in a chart (D-064).
+
+**Colours have one meaning each:** yellow needs you, soft red speaks for laundering, soft blue is the other side.
 
 ### Accessibility
 
 - Everything works with a keyboard alone.
 - Risk is shown as a word and a number as well as a colour.
-- The graph has a matching table, because screen readers cannot read a drawing.
+- Each drawing has the payments or numbers beside it as text, because screen readers cannot read a drawing.
 - Text has strong contrast and still works when zoomed to 200%.
 - Loading, empty, error and partial-result states say what is happening in plain words.
 
@@ -291,7 +298,7 @@ These answers describe the design. Present them as results only after the parts 
 
 | Question | Recommendation |
 |---|---|
-| Do the agents beat the simple rule "close under 20%, escalate the rest"? | Unknown until the exam has run |
+| Do the agents beat the simple rule "escalate from 40%"? | Unknown until the exam has run. In the second practice exam they did not, but 16 cases are too few to tell |
 
 Accepted on 28 December 2026: postponing five features, business profiles, and the split by days.
 

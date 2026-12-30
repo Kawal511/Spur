@@ -302,3 +302,36 @@ Solved, 2026-12-31, phase 5, never released
 **Cause:** The new code looked up the evidence number before checking that it exists.
 **Found by:** The attack tests, before the change was saved.
 **Learn:** Tests against an attacker also catch honest mistakes.
+
+## E-033: The split chart showed three accounts of seven
+Solved, 2026-12-31, phase 6, never released
+
+**Symptom:** For case 174 the evidence page showed money going through three accounts, but the money trace on the overview showed seven.
+**Cause:** The pattern tool names one payment for each pair, and only flagged ones. That is enough to find a shape, but not to draw it.
+**Fix:** The drawing now reads all payments between the accounts of the shape, and the count uses the same idea.
+**Learn:** Two views of the same facts are a free test. If they disagree, one is wrong.
+
+## E-034: After signing in, the sign-in page stayed
+Solved, 2026-12-31, phase 6, never released
+
+**Symptom:** The password was right, but the page changed only after a reload.
+**Cause:** We removed all stored data, including the "who am I" entry that the page was watching. It never saw the new value.
+**Fix:** That entry is changed, and only the others are removed. A test signs in and waits for the home page.
+**Learn:** Do not delete what someone is watching. Change it.
+
+## E-035: Some agent steps were shown in the wrong place
+Solved, 2026-12-31, phase 6, never released
+
+**Symptom:** A test found a planner step listed under the routine checks.
+**Cause:** We compared times as text. "10:00:01.500Z" sorts before "10:00:01Z", because a dot comes before a Z.
+**Fix:** Times are turned into numbers before they are compared.
+**Learn:** Text that looks like a time is still text.
+
+## E-036: Pressing Investigate lost the keyboard position
+Solved, 2026-12-31, phase 6, never released
+
+**Symptom:** After Investigate on the home page, the next Tab press started again at the top of the page. The row also kept saying "Waiting for an agent" after the run had finished.
+**Cause:** The pressed button is removed once the case has started, and the browser then forgets where the person was. The list was loaded only once.
+**Found by:** Going through a whole case with the keyboard only. The automated accessibility tests had passed.
+**Fix:** Investigate now opens the agents page. Lists load again every three seconds while an agent works on one of their cases.
+**Learn:** Automated tests check a page. Only a person at the keyboard checks the way between pages.

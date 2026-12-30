@@ -17,11 +17,13 @@ AML investigation platform, built in seven phases. Read `docs/plan.md` first.
 - Risk model, in order: `uv run python -m ml.catalog`, then `uv run --group gnn python -m` with `ml.gnn`, `ml.train`, `ml.evaluate`, `ml.report`. `ml.evaluate` also needs `data_tools.medium` and `ml.catalog --root data/medium`
 - Cases: `uv run python -m spur.cases.build`, then `uv run python -m spur.api.add_user <name> analyst`
 - Evaluation (D-060): `uv run python -m evals.run create practice`, then `evals.run go practice`, `evals.planted`, `evals.judge score`, `evals.report`. After the exam `final` is created, do not change agents, llm, tools, verification, `evals/plan.py` or `evals/attacks.py` until it is finished
+- Website, in `frontend`: `npm run dev`, `npm run check`, `npm test`, `npm run build`. After an API change: `uv run python -m spur.api.schema`, then `npm --prefix frontend run types`
 - Test: `uv run pytest` (set `SPUR_TEST_SUFFIX=_x` to run several at the same time)
 - Lint: `uv run ruff check .` and `uv run ruff format .`
 
 ## Layout
 - `backend/spur`: `api`, `cases` (grouping, decisions), `agents` (shared `base`, `single`, `team`, `router`, methods guide, ask-the-case, prompts), `tools` (read-only, one snapshot per case), `verification`, `llm` (client, fake model), `worker.py`, `db`
+- `frontend`: React and TypeScript. `api/site.py` serves its build at `/` and the API below `/api`. `api/views.py` chooses the view for each piece of evidence by rules, never by AI (D-064)
 - `data_tools`: loader and synthetic data, run on the host and never shipped in the API image
 - `evals`: the exam (plan, runner, graders, AI judge, report). Uses the `spur_eval` database. Only `grade.py` reads labels
 - `ml`: features, models, final test and report. HI-Small days 9 and 10 and HI-Medium days 9 and 10 have been used for final tests, so never tune on them (D-025, D-030, D-033)

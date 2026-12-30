@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 
+from spur.cases.describe import describe_all
 from spur.cases.grouping import Alert, group_alerts
 from spur.db.connection import connect
 
@@ -70,3 +71,4 @@ def build(db_name: str | None = None) -> tuple[str, int]:
 if __name__ == "__main__":
     model, added = build()
     print(f"{model}: {added} cases added" if added else f"{model}: cases already exist")
+    print(f"{describe_all()} cases described")
