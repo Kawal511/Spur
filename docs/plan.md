@@ -123,6 +123,23 @@ flowchart TD
 | Specialists | up to 2 each | One to choose tools, one to interpret |
 | Defence, verifier, report | 1 each | Judgement and writing |
 
+**Phase 4 roles (D-053).** This list replaces the design targets above where they differ.
+
+| Role | Type | Job |
+|---|---|---|
+| Router | Code | Sends simple cases to the single agent and complex ones to the team |
+| Single agent | AI, exists | Investigates a simple case alone |
+| Planner | AI | Decides which questions matter in this case |
+| Money trail specialist | AI | Where the money came from and went: relay, loops, chains |
+| Behaviour specialist | AI | Is this normal for the account: timing, amounts, silence, cash |
+| Customer and network specialist | AI | Who the customer is, watchlist, fan-in and fan-out |
+| Defence agent | AI | Argues for the innocent explanation |
+| Claim checker | Code, then AI from another provider | Removes claims the evidence does not support |
+| Judge | AI | Weighs both sides, recommends, writes the report, or sends it back once |
+| Ask-the-case | AI, on request | Answers the analyst's questions from the stored evidence |
+
+There is no agent per laundering method. Most methods share the same signs, so code detects the signs and a methods guide explains them ([typologies.md](typologies.md)).
+
 **Verifier order:** the evidence ID exists, then it is in this case's ledger, then code recomputes the numbers, and only then an LLM checks that the claim follows. A failed claim is removed from the report and stored with the reason.
 
 **Resume safety:** LangGraph re-runs a paused node from its start. The approval node therefore does nothing except pause. The API saves the decision, and a separate node applies it, so a repeat changes nothing (D-044).
@@ -162,7 +179,7 @@ Recall is reported separately for schemes that began before day 9 and those that
 | Error analysis | Why does it fail? | Read failures, name the causes, count them |
 
 ### Systems compared
-ML only, single agent, full team, team without defence, team without verifier, routed system. All use the same cases, model, tools and token budget. Two simple rules are added: escalate everything, and escalate any case with several alerts (D-049).
+ML only, single agent, full team, team without defence, team without verifier, routed system. All use the same cases, model, tools and token budget. Simple rules are added: escalate everything, and escalate any case with several alerts (D-049). A third one is harder to beat: close under 20%, escalate the rest (D-052).
 
 ### Statistics
 - Bootstrap 95% confidence intervals on every headline number.

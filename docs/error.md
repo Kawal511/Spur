@@ -233,3 +233,12 @@ Solved, 2026-12-30, phase 3
 **Check:** The same case was run again: the mixed claim no longer passes. Tests cover each rule.
 **Found by:** Reading every claim of the first real cases by hand.
 **Learn:** Passing tests show that known mistakes are caught. Reading real output finds the unknown ones.
+
+## E-025: The pattern tool finds none of the real cycles
+Open, 2026-12-30, found before phase 4. The fix belongs to phase 4
+
+**Symptom:** Nine cases from days 7 and 8 contain a labelled cycle. The tool named none of them. It also named none of the 70 stack cases.
+**Cause:** The search starts at a flagged payment and looks only forward. In real cases the flagged payments are often the last steps of the loop, so its start is missed. It also stops after 6 payments, and loops here have up to 11. For stacks, the tool needs three flagged payments in a row, but a stack mostly shows two.
+**Planned fix:** Search backwards as well as forwards from the flagged payment, and add the relay check. In a trial, the loop search found 3 of the 9 cycles, and the relay check fired in all 9 cycle cases and in 65 of the 70 stack cases.
+**Why tests missed it:** Our only cycle test starts the search at the first payment of the loop. We tested the case we had imagined.
+**Learn:** Test a detector on real examples of what it should find, and count the misses.

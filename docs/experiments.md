@@ -106,3 +106,21 @@ These cases come from days 7 and 8 and were used to improve the agent, so they s
 
 **What is still weak:** In round 4 all four cases were recommended as "monitor". An agent that always says "monitor" helps nobody decide, so phase 4 (a defence agent and a planner) and phase 5 (real scores) must show whether this improves.
 **Why we stopped:** Improving prompts on a few cases soon teaches the agent those cases and nothing more.
+
+## Checks before phase 4 (2026-12-30)
+
+All on cases or payments up to day 8. The 491 cases are those whose alerts end on days 7 or 8; 157 contain laundering.
+
+| Idea | Result | Used? |
+|---|---|---|
+| Relay: similar money (within 10%) in and out within 72 hours | 88 of 157 laundering cases, 27 of 334 normal ones | Phase 4 |
+| Relay within 5% | 67 and 18 | No, misses more |
+| Relay within 20% | 91 and 43 | No, more false alarms |
+| Relay when the score is under 40% | 1 of 28, and 24 of 326 | No help there |
+| Loop search in both directions, 3 or more payments | 3 of 9 cycles, no normal case | Phase 4 |
+| Amounts just under $10,000 | Less suspicious than just above it | Neutral fact only |
+| Cash, Bitcoin, currency exchange, many payments in a day | Rarer in laundering than average | Neutral fact only |
+| First payment after three quiet days | 7.2 times the average, 2.4 among bank transfers | Phase 4 |
+| Alerts of partner accounts in other cases | AUC 0.52, only 10 cases | No |
+
+More detail: [typologies.md](typologies.md).

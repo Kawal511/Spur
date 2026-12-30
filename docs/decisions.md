@@ -529,7 +529,7 @@ Accepted, 2026-12-30, for phase 5
 **Problem:** The risk model is already strong, so an agent can look good by repeating it.
 **Decision:** Compare the agent with three rules that use no AI: "follow the risk score", "escalate everything", and "escalate any case with several alerts". Also hide the key payments and see whether the conclusion changes.
 **Already built:** A run can hide chosen payments from every tool.
-**Focus:** 699 of 1,053 cases have a highest score below 40%. Most alerts at that level are false alarms, so this is where an agent could help.
+**Focus:** 699 of 1,053 cases have a highest score below 40%. Most alerts at that level are false alarms, so this is where an agent could help. (Corrected by D-052.)
 **Postponed:** A second queue for payments below the alert limit. It would add many weak alerts before we know that the agent helps.
 **Learn:** Choose the opponents before you play, and include simple ones.
 
@@ -555,3 +555,32 @@ Accepted, 2026-12-30, phase 3
 **Also:** The second model call now sees the whole tool result, not single numbers.
 **Known limits:** A claim can still be true but misleading, and strict rules also reject some honest claims. Phase 5 must count both.
 **Learn:** When a check misses something, ask which rule would have caught it. Do not only ask the model to be more careful.
+
+## D-052: Do not promise that the agents find what the risk score misses
+Accepted, 2026-12-30, before phase 4. Corrects D-049
+
+**Problem:** D-049 said that cases with low scores are where an agent could help. We had not checked that.
+**Checked:** All 491 cases from days 7 and 8. With a score under 20%, 15 of 243 are laundering. With 80% or more, 115 of 116 are. Below 40%, the facts our tools collect separate laundering from normal only weakly (AUC 0.67, with an uncertainty range of 0.55 to 0.77; 0.50 is guessing).
+**Decision:** The agents are there to explain cases, check claims and save reading time. Better decisions are a hope that phase 5 will test, not a promise. Phase 5 also gets a harder opponent without AI: "close under 20%, escalate the rest". On these cases that rule skips 243 of 491 reviews and misses 15 of 157 laundering cases.
+**Learn:** Check that the signal exists before you build something to find it.
+
+## D-053: The agent team for phase 4
+Accepted, 2026-12-30, before phase 4
+
+**Decision:** A router in code, a planner, three specialists working at the same time, a defence agent, a judge that may send the case back once, and ask-the-case. Four rules come with it:
+- "Monitor" must name the open question that keeps the case open.
+- The risk score is shown as a tested probability, with its meaning explained.
+- A different model checks the claims, because a model often misses its own mistakes.
+- The team and the single agent start from the same routine checks and have the same token budget.
+
+**Cost:** About 7 or 8 model calls and 15,000 to 20,000 tokens per case (an estimate), so about 10 to 13 cases a day on the free limits.
+**Learn:** Compare two systems only when everything except the idea under test is the same.
+
+## D-054: A methods guide in the repository, no live web search
+Proposed, 2026-12-30, for phase 4
+
+**Problem:** Should the agents search the web, for example through Firecrawl, to give analysts more information?
+**Proposal:** No. Save a short card for each laundering method, with a link to its official source, and let code pick the cards that fit the evidence.
+**Why:** The customers are invented, so a search finds nothing, or a real person with the same name. Web pages can carry hidden instructions, and results change from day to day, so tests could not be repeated.
+**Limits:** Six of the 17 methods we listed cannot be seen in our data. The report says so. See [typologies.md](typologies.md).
+**Learn:** More information helps only if it is about the case.

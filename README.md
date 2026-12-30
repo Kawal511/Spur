@@ -90,6 +90,7 @@ The database must be running. Tests use a separate `spur_test` database. Checks 
 | [phase2_risk_model.md](docs/reports/phase2_risk_model.md) | Risk model results and charts |
 | [comparison.md](docs/comparison.md) | Our process and scores next to published methods |
 | [experiments.md](docs/experiments.md) | Every modelling idea tried, and which won |
+| [typologies.md](docs/typologies.md) | How money is laundered, and what our data can show |
 
 ## Data credit
 
