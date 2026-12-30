@@ -108,6 +108,8 @@ class ModelClient:
                 reply = provider.ask(request)
             except (ModelBusy, BadReply) as error:
                 limiter.record(size)
+                if isinstance(problem, BadReply) and isinstance(error, BadReply):
+                    raise
                 problem = error
                 continue
             limiter.record(reply.input_tokens + reply.output_tokens)

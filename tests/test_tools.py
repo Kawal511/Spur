@@ -25,14 +25,14 @@ def test_the_money_trail_of_the_example_case(toolbox: Toolbox) -> None:
     facts = toolbox.run("money_trail", COLLECTOR).facts
     assert facts["senders"] == 14
     assert (facts["about_usd_in"], facts["about_usd_sent_on_within_24h"]) == (14_000, 12_740)
-    assert facts["sent_on_percent"] == 91.0
+    assert facts["percent_sent_on_within_24h"] == 91.0
     assert facts["average_hours_held"] == pytest.approx(11, abs=0.5)
 
 
 def test_money_kept_longer_than_a_day_is_not_counted_as_sent_on(toolbox: Toolbox) -> None:
     sender = toolbox.run("money_trail", {"account": "A-1"}).facts
     assert (sender["about_usd_in"], sender["about_usd_sent_on_within_24h"]) == (0, 0)
-    assert "sent_on_percent" not in sender
+    assert "percent_sent_on_within_24h" not in sender
 
 
 def test_history_is_split_at_the_first_alert(toolbox: Toolbox) -> None:

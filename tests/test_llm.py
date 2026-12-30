@@ -4,6 +4,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
+from spur.agents import prompts
 from spur.db.connection import connect
 from spur.llm.client import Limiter, ModelClient
 from spur.llm.http import HttpProvider
@@ -173,3 +174,19 @@ def test_provider_settings() -> None:
             make_client(Settings(llm_providers=wrong, groq_api_key="a"))
     with pytest.raises(RuntimeError, match="SPUR_GROQ_API_KEY"):
         make_client(Settings(llm_providers="groq", groq_api_key=""))
+
+
+def test_forms_are_written_out_in_full() -> None:
+    """A model that ignores references would not see which fields a finding needs."""
+    for form in (prompts.SUBMIT, prompts.JUDGE, prompts.WRITE):
+        assert "$ref" not in str(form) and "$defs" not in str(form)
+    finding = prompts.SUBMIT["function"]["parameters"]["properties"]["findings"]["items"]
+    assert set(finding["required"]) == {"claim", "stance", "evidence", "confidence"}
+
+
+def test_the_same_bad_answer_is_not_requested_three_times(
+    story_case: int, story_db: str, pauses: list[float]
+) -> None:
+    first = Scripted(BadReply("odd"), BadReply("odd"))
+    assert client(story_db, pauses, first, Scripted(GOOD, name="backup")).ask(REQUEST) == GOOD
+    assert first.asked == 2

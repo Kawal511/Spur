@@ -4,6 +4,8 @@ LangGraph saves the state after every step, so a stopped run continues where it 
 """
 
 import json
+import logging
+import re
 from operator import add
 from typing import Annotated, Any, TypedDict
 
@@ -26,12 +28,12 @@ from spur.verification.claims import (
     LedgerEntry,
     evidence_items,
 )
-from spur.verification.numbers import Allowed, unsupported
+from spur.verification.numbers import Allowed, plain_text, unsupported
 
-SYSTEM = "single"
+logger = logging.getLogger("spur.agent")
 AGENT = "investigator"
-MAX_STEPS = 5
-MAX_TOOL_CALLS = 12
+MAX_STEPS = 4
+MAX_EXTRA_CALLS = 6
 MAX_TOKENS = 40_000
 NEVER_CLOSE_FROM = 0.8
 OUTCOME_STATUS = {"close": "closed", "monitor": "monitoring", "escalate": "escalated"}
@@ -51,6 +53,7 @@ class RunState(TypedDict, total=False):
     case_id: int
     hidden: list[int]
     ledger: Annotated[list[dict[str, Any]], add]
+    routine: int
     refused: list[str]
     steps: int
     tokens: int
@@ -110,24 +113,39 @@ class SingleAgent:
         return [LedgerEntry.model_validate(entry) for entry in state["ledger"]]
 
     def prepare(self, state: RunState) -> RunState:
-        """Give every run the same starting evidence, without spending a model call."""
-        entry = run_tool(self.toolbox(state), 1, "case_overview", {})
+        """Do the routine checks in code, so none is forgotten and no model call is spent."""
+        toolbox = self.toolbox(state)
+        overview = run_tool(toolbox, 1, "case_overview", {})
+        top = overview.rows["highest_alerts"][0]
+        sides = list(dict.fromkeys([top["from"], top["to"]]))
+        calls: list[tuple[str, dict[str, Any]]] = [
+            (tool, {"account": account})
+            for tool in ("account_history", "money_trail", "customer_profile")
+            for account in sides
+        ]
+        calls += [("find_patterns", {}), ("check_watchlist", {})]
+        ledger = [overview]
+        ledger += [run_tool(toolbox, n, tool, given) for n, (tool, given) in enumerate(calls, 2)]
         with connect("app", self.db_name) as conn:
-            records.add_ledger_entry(conn, state["run_id"], AGENT, entry)
+            for entry in ledger:
+                records.add_ledger_entry(conn, state["run_id"], AGENT, entry)
             records.add_event(
-                conn, state["case_id"], "agent_step", "Opened the case and read its alerts",
+                conn, state["case_id"], "agent_step",
+                f"Read the alerts and made the routine checks on {' and '.join(sides)}",
                 state["run_id"], step="prepare",
             )  # fmt: skip
         return {
-            "ledger": [entry.model_dump()], "steps": 0, "tokens": 0, "refused": [],
-            "requested": [], "drafts": [], "findings": [], "notices": [],
+            "ledger": [entry.model_dump() for entry in ledger], "routine": len(ledger),
+            "steps": 0, "tokens": 0, "refused": [], "requested": [], "drafts": [], "findings": [],
+            "notices": [],
         }  # fmt: skip
 
     def investigate(self, state: RunState) -> RunState:
         """Let the agent choose tools or finish. On its last turn it can only finish."""
         ledger = self.ledger(state)
         step = state["steps"] + 1
-        used_up = len(ledger) > MAX_TOOL_CALLS or state["tokens"] >= MAX_TOKENS
+        room = MAX_EXTRA_CALLS + state["routine"] - len(ledger)
+        used_up = room <= 0 or state["tokens"] >= MAX_TOKENS
         must_submit = step >= MAX_STEPS or used_up
         tools = [prompts.SUBMIT]
         if not must_submit:
@@ -137,18 +155,18 @@ class SingleAgent:
         try:
             reply = self.client.ask(request, state["run_id"])  # type: ignore[arg-type]
         except (BadReply, ModelRefused) as problem:
-            if not ledger[1:]:
+            if step == 1:
                 raise
+            logger.warning("Run %s stopped early: %s", state["run_id"], problem)
             return {
                 "steps": step, "requested": [], "drafts": [],
-                "notices": [f"The investigation stopped early: {problem}"],
+                "notices": ["The investigation stopped early: the AI model gave no usable answer."],
             }  # fmt: skip
         tokens = state["tokens"] + reply.input_tokens + reply.output_tokens
         update: RunState = {"steps": step, "tokens": tokens, "requested": [], "refused": []}
         finals = [call for call in reply.tool_calls if call.name == "submit_findings"]
         searches = [call for call in reply.tool_calls if call.name != "submit_findings"]
         if searches and not must_submit:
-            room = MAX_TOOL_CALLS + 1 - len(ledger)
             return update | {"requested": [call.model_dump() for call in searches[:room]]}
         try:
             submitted = prompts.SubmitFindings.model_validate(finals[0].arguments)
@@ -261,7 +279,12 @@ class SingleAgent:
         if not open_claims:
             return [], 0
         claims = [
-            {"number": number, "claim": item.draft.claim, "evidence": show(item, checker)}
+            {
+                "number": number,
+                "claim": item.draft.claim,
+                "stance": item.draft.stance,
+                "evidence": show(item, checker),
+            }
             for number, item in open_claims.items()
         ]
         request = Request(
@@ -298,6 +321,12 @@ class SingleAgent:
                 notices.append(problem)
         else:
             notices.append("There is no recommendation, because no claim passed the checks.")
+        if recommendation == "close" and not any(f["stance"] == "innocent" for f in findings):
+            recommendation = "monitor"
+            notices.append(
+                "The agent suggested closing this case, but no confirmed finding shows normal "
+                "behaviour, so the recommendation was changed to monitor."
+            )
         if recommendation == "close" and highest >= NEVER_CLOSE_FROM:
             recommendation = "monitor"
             notices.append(
@@ -336,13 +365,16 @@ class SingleAgent:
             answer = prompts.WriteReport.model_validate(reply.tool_calls[0].arguments)
         except (BadReply, ModelRefused, ValidationError):
             return None, plain, "The report writer did not work, so the checked claims are listed."
-        allowed = Allowed(numbers={round(100 * highest, 1), len(findings)})
+        allowed = Allowed({len(findings)}, percents={round(100 * highest, 1)})
         for finding in findings:
-            allowed.add_value(finding["claim"])
+            allowed.add_text(finding["claim"])
+            allowed.add_count(f for f in findings if f["stance"] == finding["stance"])
+        for kind in "TA":
+            allowed.add_count(set(re.findall(rf"\b{kind}-\d+", plain)))
         if wrong := unsupported(answer.summary, allowed):
             why = f"The written summary contained unconfirmed values ({', '.join(wrong)}), so the"
             return answer.recommendation, plain, f"{why} checked claims are listed instead."
-        return answer.recommendation, answer.summary, None
+        return answer.recommendation, plain_text(answer.summary), None
 
     def wait_for_analyst(self, state: RunState) -> RunState:
         """Only pause here: LangGraph repeats this whole step when the run continues."""
@@ -396,17 +428,13 @@ def run_tool(toolbox: Toolbox, number: int, name: str, inputs: dict[str, Any]) -
 
 
 def show(item: Checked, checker: ClaimChecker) -> list[dict[str, Any]]:
-    """Give the claim checker the cited facts with their tool, and the cited payments in full."""
+    """Give the claim checker whole tool results, because a single number is easy to misread."""
     shown: list[dict[str, Any]] = []
+    for call in dict.fromkeys(name.split(".")[0] for name in item.values):
+        entry = checker.ledger[int(call[1:])]
+        view = evidence_view(entry, with_rows=False)
+        shown.append(view | {"note": entry.rows.get("note", "")})
     for name in item.draft.evidence:
-        if name in item.values:
-            entry = checker.ledger[int(name[1:].split(".")[0])]
-            shown.append({
-                "id": name, "value": item.values[name], "tool": entry.tool, "inputs": entry.inputs,
-            })  # fmt: skip
-        elif name.startswith("T-"):
-            payment = checker.payments[int(name[2:])]
-            shown.append(checker.toolbox.row(payment, ToolResult()))
-        else:
-            shown.append({"id": name})
+        if name.startswith("T-"):
+            shown.append(checker.toolbox.row(checker.payments[int(name[2:])], ToolResult()))
     return shown

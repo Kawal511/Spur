@@ -61,14 +61,12 @@ def finding(claim: str, *evidence: str) -> dict[str, Any]:
 
 
 def submitting(*findings: dict[str, Any]) -> Answer:
-    """Follow the money of the collecting account first, then submit these findings."""
+    """Submit these findings at once. F4 follows the money of the collecting account."""
 
     def answer(request: Request) -> tuple[str, dict[str, Any]] | None:
-        if request.agent != "investigator":
-            return None
-        if '"call":2' in request.document:
+        if request.agent == "investigator":
             return "submit_findings", {"findings": list(findings)}
-        return "money_trail", {"account": ACCOUNT}
+        return None
 
     return answer
 
@@ -77,8 +75,8 @@ def test_a_case_goes_from_alert_to_decision(story_case: int, story_db: str) -> N
     run_id = start(story_db)
     assert worker(story_db).work_once()
     assert ask(story_db, "SELECT status FROM ops.cases") == [("awaiting_review",)]
-    assert ask(story_db, "SELECT count(*) FROM ops.tool_calls") == [(6,)]
-    assert ask(story_db, "SELECT count(*) FROM ops.findings WHERE verified") == [(4,)]
+    assert ask(story_db, "SELECT count(*) FROM ops.tool_calls") == [(10,)]
+    assert ask(story_db, "SELECT count(*) FROM ops.findings WHERE verified") == [(5,)]
     user = add_analyst(story_db)
     with connect("app", story_db) as conn:
         decide(conn, story.CASE, user, "approve", "The money left at once")
@@ -133,8 +131,8 @@ def test_a_case_cannot_be_started_or_decided_twice(story_case: int, story_db: st
 
 
 def test_false_claims_never_reach_the_report(story_case: int, story_db: str) -> None:
-    true = finding("The account sent on 91% of the money", "F2.sent_on_percent")
-    invented = finding("The account sent on 99% of the money", "F2.sent_on_percent")
+    true = finding("The account sent on 91% of the money", "F4.percent_sent_on_within_24h")
+    invented = finding("The account sent on 99% of the money", "F4.percent_sent_on_within_24h")
     unseen = finding("The money went to a known criminal", f"T-{story.STRANGER_ID}")
     leap = finding("The owner of this account is a criminal", ACCOUNT)
     submit = submitting(true, invented, unseen, leap)
@@ -178,6 +176,16 @@ def closing(request: Request) -> tuple[str, dict[str, Any]] | None:
     return None
 
 
+def test_closing_needs_a_confirmed_innocent_finding(story_case: int, story_db: str) -> None:
+    submit = submitting(
+        finding("The account sent on 91% of the money", "F4.percent_sent_on_within_24h")
+    )
+    start(story_db)
+    worker(story_db, Actor(lambda request: closing(request) or submit(request))).work_once()
+    recommendation, notices = ask(story_db, "SELECT recommendation, notices FROM ops.reports")[0]
+    assert recommendation == "monitor" and "normal behaviour" in notices[0]
+
+
 @pytest.mark.parametrize(("score", "expected"), [(0.79, "close"), (0.8, "monitor")])
 def test_high_scores_are_never_recommended_for_closing(
     story_case: int, story_db: str, score: float, expected: str
@@ -213,7 +221,7 @@ def test_an_agent_that_never_finishes_is_stopped(story_case: int, story_db: str)
     worker(story_db, actor).work_once()
     assert actor.agents == ["investigator"] * MAX_STEPS
     assert ask(story_db, "SELECT recommendation FROM ops.reports") == [(None,)]
-    assert ask(story_db, "SELECT count(*) FROM ops.tool_calls") == [(2,)]
+    assert ask(story_db, "SELECT count(*) FROM ops.tool_calls") == [(9,)]
 
 
 class PowerCut(BaseException):
@@ -242,8 +250,8 @@ def test_a_crashed_run_continues_where_it_stopped(
     ask(story_db, "UPDATE ops.jobs SET locked_until = now() - interval '1 s' RETURNING 1")
     assert worker(story_db, actor).work_once()
     assert ask(story_db, "SELECT status FROM ops.cases") == [("awaiting_review",)]
-    assert ask(story_db, "SELECT count(*) FROM ops.tool_calls") == [(6,)]
-    assert ask(story_db, "SELECT count(*) FROM ops.findings") == [(4,)]
+    assert ask(story_db, "SELECT count(*) FROM ops.tool_calls") == [(10,)]
+    assert ask(story_db, "SELECT count(*) FROM ops.findings") == [(5,)]
     assert ask(story_db, "SELECT count(*) FROM ops.reports") == [(1,)]
     repeated = "SELECT count(*) - count(DISTINCT step) FROM ops.audit_events WHERE step <> ''"
     assert ask(story_db, repeated) == [(0,)]
@@ -334,4 +342,4 @@ def test_long_evidence_is_shortened_but_facts_stay(story_case: int, story_db: st
     actor.tokens_per_minute = 4_500
     start(story_db)
     worker(story_db, actor).work_once()
-    assert "F2.sent_on_percent" in documents[1] and "largest_in" not in documents[1]
+    assert "F4.percent_sent_on_within_24h" in documents[1] and "largest_in" not in documents[1]

@@ -92,3 +92,17 @@ uv run --group gnn python -m ml.train
 The comparison with published papers: `uv run --group gnn python -m ml.papers`.
 
 The unused network snapshots: `uv run --group experiments python -m ml.network`.
+
+## Agent development (2026-12-30, phase 3)
+
+These cases come from days 7 and 8 and were used to improve the agent, so they say nothing about its final quality. Model: `gpt-oss-120b`.
+
+| Round | Change | Cases read | Claims that passed | What we saw |
+|---|---|---|---|---|
+| 1 | First version | 1 | 1 of 1 | One empty finding, then "close". The form was rejected (E-023) |
+| 2 | Readable form, routine checks in code | 4 | 14 of 20 | Real findings, but at least two false claims passed (E-024) |
+| 3 | Units, whole tool results for the second check | 5 | 17 of 25 | Wrong units caught; one mixed claim still passed |
+| 4 | Mixed numbers and neutral findings as code rules | 4, of which 3 new | 16 of 21 | The mixed claim was caught |
+
+**What is still weak:** In round 4 all four cases were recommended as "monitor". An agent that always says "monitor" helps nobody decide, so phase 4 (a defence agent and a planner) and phase 5 (real scores) must show whether this improves.
+**Why we stopped:** Improving prompts on a few cases soon teaches the agent those cases and nothing more.

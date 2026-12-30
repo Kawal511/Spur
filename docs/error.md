@@ -214,3 +214,22 @@ Open, 2026-12-30
 **Cause:** Unknown. The log shows a normal shutdown and no error.
 **Workaround:** Open Docker Desktop by hand before running anything.
 **Learn:** Write down a problem even when you cannot explain it yet.
+
+## E-023: The real model could not see the form it had to fill in
+Solved, 2026-12-30, phase 3
+
+**Symptom:** Groq rejected every set of findings from `gpt-oss-120b`, because `stance` and `confidence` were missing. The weaker backup model then did the work.
+**Cause:** The form described a finding through a reference (`$ref`) to another part of the schema. The error shows that the model did not follow it.
+**Fix:** References are written out in full. A bad answer is now retried once and not twice, and the reason is logged.
+**Check:** Groq accepted every later answer in the trial, and a test forbids references in forms.
+**Learn:** A fake model accepts whatever you send it. Only the real one shows what it does not understand.
+
+## E-024: The verifier passed claims that mixed real numbers
+Solved, 2026-12-30, phase 3
+
+**Symptom:** The agent claimed that an account sent on "$78,871 (83% of the incoming amount)". The verifier passed it, and the agent recommended escalating.
+**Cause:** Each number was in the cited evidence, but 83% referred to about $22,000 of other money. The second model call missed it too, twice.
+**Fix:** The rules in D-051.
+**Check:** The same case was run again: the mixed claim no longer passes. Tests cover each rule.
+**Found by:** Reading every claim of the first real cases by hand.
+**Learn:** Passing tests show that known mistakes are caught. Reading real output finds the unknown ones.

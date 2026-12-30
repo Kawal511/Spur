@@ -1,6 +1,6 @@
 # Spur: Backend Design and Seven-Phase Plan
 
-Status: approved on 28 December 2026. Phases 1 to 3 are built. Phase 3 has run only with the fake model so far (D-046).
+Status: approved on 28 December 2026. Phases 1 to 3 are built. The agent of phase 3 has been tried on a few real cases, but its quality is not measured yet.
 Reasoning for each choice is in [decisions.md](decisions.md) (D-numbers). Problems are in [error.md](error.md) (E-numbers).
 
 ## 1. The seven phases

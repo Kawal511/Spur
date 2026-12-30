@@ -1,8 +1,10 @@
 """Check that every number and date in a sentence comes from its evidence."""
 
 import re
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from typing import Literal
 
 from spur.tools.snapshot import Payment
 
@@ -14,11 +16,12 @@ MONTHS = (
 MONTH = "|".join(f"{month}|{month[:4]}|{month[:3]}" for month in MONTHS)
 DAY_MONTH = re.compile(rf"\b(\d{{1,2}})(?:st|nd|rd|th)? ({MONTH})\b\.?(?:,? \d{{4}}\b)?", re.I)
 MONTH_DAY = re.compile(rf"\b({MONTH})\.? (\d{{1,2}})(?:st|nd|rd|th)?\b(?:,? \d{{4}}\b)?", re.I)
+MONTH_YEAR = re.compile(rf"\b({MONTH})\.? \d{{4}}\b", re.I)
 CLOCK = re.compile(r"\b(\d{1,2}):(\d{2})\b")
 NUMBER = re.compile(
-    r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s?(thousand|million|billion|k|m|bn)?\b", re.I
+    r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s?(thousand|million|billion|bn|k|m|b)?\b", re.I
 )
-SCALES = {"thousand": 1e3, "k": 1e3, "million": 1e6, "m": 1e6, "billion": 1e9, "bn": 1e9}
+SCALES = {"thousand": 1e3, "k": 1e3, "million": 1e6, "m": 1e6, "billion": 1e9, "bn": 1e9, "b": 1e9}
 WORDS = {
     word: number
     for number, word in enumerate(
@@ -31,26 +34,59 @@ WORDS = {
 }
 WORD = re.compile(rf"\b({'|'.join(WORDS)})\b", re.I)
 
+BOTH_SIDES = re.compile(r"\b(two|2) (accounts|sides|parties|owners|customers|companies)\b", re.I)
+PERCENT = re.compile(r"\s?(%|per ?cent)", re.I)
+HOURS = re.compile(r"[\s-]?(hours?|hrs?|h)\b", re.I)
+DAYS = re.compile(r"[\s-]?days?\b", re.I)
+MONEY_BEFORE = re.compile(r"[$€£]\s?$|USD\s?$")
+MONEY_AFTER = re.compile(r"\s?(USD|US dollars?|dollars?)\b", re.I)
+Unit = Literal["percent", "hours", "money", "other"]
+
+
+def plain_text(text: str) -> str:
+    """Models like special hyphens and spaces, which would hide IDs and numbers from the checks."""
+    text = re.sub(r"[\u2010-\u2012\u2212]", "-", unicodedata.normalize("NFKC", text))
+    text = re.sub(r"[\u2013-\u2015]", " - ", text)
+    return " ".join(text.split())
+
 
 @dataclass
 class Allowed:
     """Everything a sentence may state, taken from the evidence it cites."""
 
     numbers: set[float] = field(default_factory=set)
+    percents: set[float] = field(default_factory=set)
+    hours: set[float] = field(default_factory=set)
     dates: set[tuple[int, int]] = field(default_factory=set)
     times: set[tuple[int, int]] = field(default_factory=set)
 
-    def add_value(self, value: int | float | str) -> None:
+    def add_fact(self, name: str, value: int | float | str) -> None:
+        """The name of a fact says what its number measures."""
         if isinstance(value, str):
-            text = self._take_dates(IDS.sub(" ", value))
-            self.numbers.update(read_number(found)[0] for found in NUMBER.finditer(text))
-            self.numbers.update(WORDS[word.lower()] for word in WORD.findall(text))
+            self.add_text(value)
+        elif "percent" in name:
+            self.percents.add(value)
+        elif "hours" in name:
+            self.hours.add(value)
         else:
             self.numbers.add(value)
 
+    def add_text(self, value: str) -> None:
+        text = self._take_dates(IDS.sub(" ", value))
+        for found in NUMBER.finditer(text):
+            number, _, unit = read_number(found, text)
+            target = {"percent": self.percents, "hours": self.hours}.get(unit, self.numbers)
+            target.add(number)
+        self.numbers.update(WORDS[word.lower()] for word in WORD.findall(text))
+
+    def choices(self, unit: Unit) -> set[float]:
+        """A number with a unit must match evidence with that unit: 16% is not 16 hours."""
+        named = {"percent": self.percents, "hours": self.hours, "money": self.numbers}
+        return named.get(unit, self.numbers | self.percents | self.hours)
+
     def add_payment(self, payment: Payment) -> None:
         self.numbers.update((payment.paid, payment.received, payment.usd))
-        self.add_value(payment.occurred_at.strftime("%Y-%m-%d %H:%M"))
+        self.add_text(payment.occurred_at.strftime("%Y-%m-%d %H:%M"))
 
     def add_count(self, items: Iterable[object]) -> None:
         self.numbers.add(len(list(items)))
@@ -61,12 +97,22 @@ class Allowed:
         return CLOCK.sub(" ", ISO_DATE.sub(" ", text))
 
 
-def read_number(found: re.Match[str]) -> tuple[float, float]:
-    """Return the value, and the size of its last written digit: 10.4 million gives 100,000."""
+def read_number(found: re.Match[str], text: str) -> tuple[float, float, Unit]:
+    """Return the value, the size of its last written digit, and its unit. Days become hours."""
     whole, decimals, scale = found.groups()
     factor = SCALES[scale.lower()] if scale else 1.0
+    before, after = text[: found.start()], text[found.end() :]
+    unit: Unit = "other"
+    if PERCENT.match(after):
+        unit = "percent"
+    elif HOURS.match(after):
+        unit = "hours"
+    elif DAYS.match(after):
+        unit, factor = "hours", factor * 24
+    elif MONEY_BEFORE.search(before) or MONEY_AFTER.match(after):
+        unit = "money"
     value = float(whole.replace(",", "") + (decimals or "")) * factor
-    return value, factor * 10.0 ** -(len(decimals) - 1 if decimals else 0)
+    return value, factor * 10.0 ** -(len(decimals) - 1 if decimals else 0), unit
 
 
 def fits(stated: float, step: float, allowed: float) -> bool:
@@ -88,19 +134,32 @@ def unsupported(text: str, allowed: Allowed) -> list[str]:
     def month_number(name: str) -> int:
         return next(i for i, m in enumerate(MONTHS, 1) if m.startswith(name.lower()[:3]))
 
-    text = IDS.sub(" ", text)
+    text = BOTH_SIDES.sub(" ", IDS.sub(" ", plain_text(text)))
     text = ISO_DATE.sub(lambda m: check_date(int(m[1]), int(m[2]), m[0]), text)
     text = DAY_MONTH.sub(lambda m: check_date(month_number(m[2]), int(m[1]), m[0]), text)
     text = MONTH_DAY.sub(lambda m: check_date(month_number(m[1]), int(m[2]), m[0]), text)
+    for found in MONTH_YEAR.finditer(text):
+        if month_number(found[1]) not in {month for month, _ in allowed.dates}:
+            problems.append(found[0])
+    text = MONTH_YEAR.sub(" ", text)
     for hour, minute in CLOCK.findall(text):
         if (int(hour), int(minute)) not in allowed.times:
             problems.append(f"{hour}:{minute}")
     text = CLOCK.sub(" ", text)
     for found in NUMBER.finditer(text):
-        stated, step = read_number(found)
-        if not any(fits(stated, step, number) for number in allowed.numbers):
+        stated, step, unit = read_number(found, text)
+        if not any(fits(stated, step, number) for number in allowed.choices(unit)):
             problems.append(found[0].strip())
     for found in WORD.finditer(text):
         if WORDS[found[1].lower()] not in allowed.numbers:
             problems.append(found[1])
     return problems
+
+
+def amounts_beside_a_percentage(text: str) -> list[float]:
+    """Return the money amounts in a sentence that also contains a percentage."""
+    text = CLOCK.sub(" ", ISO_DATE.sub(" ", IDS.sub(" ", plain_text(text))))
+    numbers = [read_number(found, text) for found in NUMBER.finditer(text)]
+    if not any(unit == "percent" for _, _, unit in numbers):
+        return []
+    return [value for value, _, unit in numbers if unit == "money"]

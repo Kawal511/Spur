@@ -56,7 +56,9 @@ class HttpProvider:
         if response.status_code >= 500:
             raise ModelBusy(f"{self.name} returned error {response.status_code}", 5)
         if response.status_code == 400 and "tool_use_failed" in response.text:
-            raise BadReply(f"{self.name} wrote a tool call that does not fit the schema")
+            raise BadReply(
+                f"{self.name} wrote a tool call that does not fit: {response.text[:300]}"
+            )
         if response.status_code >= 400:
             raise ModelRefused(f"{self.name} refused the request ({response.status_code})")
         return read_reply(response)

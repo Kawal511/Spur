@@ -4,15 +4,23 @@ import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from spur.tools.toolbox import Toolbox, ToolError, Value
-from spur.verification.numbers import IDS, Allowed, unsupported
+from spur.verification.numbers import (
+    IDS,
+    Allowed,
+    amounts_beside_a_percentage,
+    fits,
+    plain_text,
+    unsupported,
+)
 
 RECORD = re.compile(r"^[TAW]-\d+$")
 FACT = re.compile(r"^F(\d+)\.(\w+)$")
 KINDS = {"T": "transaction", "A": "account", "W": "watchlist", "F": "fact"}
-FIXED_NUMBERS = {"money_trail": 24}
+BEHAVIOUR_TOOLS = {"account_history", "money_trail", "list_payments"}
+FIXED_HOURS = {"money_trail": (24, 72)}
 
 
 class Draft(BaseModel):
@@ -26,6 +34,11 @@ class Draft(BaseModel):
         description="IDs copied exactly from the evidence, such as F2.senders, T-123 or A-45",
     )
     confidence: float = Field(ge=0, le=1)
+
+    @field_validator("claim")
+    @classmethod
+    def _plain(cls, claim: str) -> str:
+        return plain_text(claim)
 
 
 class LedgerEntry(BaseModel):
@@ -78,7 +91,28 @@ class ClaimChecker:
                 return checked
         if wrong := unsupported(draft.claim, checked.allowed):
             checked.problem = f"Not in the cited evidence: {', '.join(wrong)}"
+        elif self._mixes_measures(checked):
+            checked.problem = "The percentage and the amount do not measure the same money"
+        elif draft.stance == "innocent" and not self._about_behaviour(draft):
+            draft.stance = "neutral"
         return checked
+
+    def _mixes_measures(self, checked: Checked) -> bool:
+        """A percentage from a money trail may stand only beside the totals of the same trail."""
+        trails = [
+            self.ledger[int(name[1:].split(".")[0])] for name in checked.values if "percent" in name
+        ]
+        trails = [entry for entry in trails if entry.tool == "money_trail"]
+        totals = [v for entry in trails for v in entry.facts.values() if not isinstance(v, str)]
+        amounts = amounts_beside_a_percentage(checked.draft.claim) if trails else []
+        return any(not any(fits(a, 1, total) for total in totals) for a in amounts)
+
+    def _about_behaviour(self, draft: Draft) -> bool:
+        """A clean watchlist, no pattern or a type of business says nothing about behaviour."""
+        cited = [FACT.match(item) for item in draft.evidence]
+        return any(item.startswith("T-") for item in draft.evidence) or any(
+            self.ledger[int(match[1])].tool in BEHAVIOUR_TOOLS for match in cited if match
+        )
 
     def _check_record(self, item: str, allowed: Allowed) -> str | None:
         if item not in self.returned:
@@ -90,7 +124,7 @@ class ClaimChecker:
                 return f"{item} does not exist in the data"
             allowed.add_payment(payment)
             if alert := self.toolbox.data.alerts.get(number):
-                allowed.add_value(round(100 * alert.score, 1))
+                allowed.percents.add(round(100 * alert.score, 1))
         elif item[0] == "A" and number not in self.toolbox.data.accounts:
             return f"{item} does not exist in the data"
         elif item[0] == "W" and number not in self.watchlist:
@@ -112,9 +146,8 @@ class ClaimChecker:
         if self._repeated[entry.number].get(match[2]) != value:
             return f"{item} gave a different value when calculated again"
         checked.values[item] = value
-        checked.allowed.add_value(value)
-        if entry.tool in FIXED_NUMBERS:
-            checked.allowed.numbers.add(FIXED_NUMBERS[entry.tool])
+        checked.allowed.add_fact(match[2], value)
+        checked.allowed.hours.update(FIXED_HOURS.get(entry.tool, ()))
         return None
 
 

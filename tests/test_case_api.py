@@ -178,7 +178,7 @@ def test_live_progress_and_reconnecting(db: str) -> None:
     client.post(f"{CASE_URL}/investigate")
     work(db)
     text = client.get(f"{CASE_URL}/events").text
-    assert text.count("event: step") == 10 and text.count("event: finished") == 1
+    assert text.count("event: step") == 6 and text.count("event: finished") == 1
     ids = [int(line[4:]) for line in text.splitlines() if line.startswith("id: ")]
     again = client.get(f"{CASE_URL}/events", headers={"Last-Event-ID": str(ids[-2])}).text
     assert again.count("event: step") == 1

@@ -37,17 +37,12 @@ Calls = list[tuple[str, dict[str, Any]]]
 
 
 def investigate(document: dict[str, Any]) -> Calls:
-    """Use every tool once, then turn the facts into simple sentences."""
+    """Look at the largest payments once, then turn the facts into simple sentences."""
     evidence = document["evidence"]
-    if len(evidence) == 1 and not document["must_submit"]:
-        top = evidence[0]["highest_alerts"][0]
-        return [
-            ("money_trail", {"account": top["to"]}),
-            ("account_history", {"account": top["from"]}),
-            ("customer_profile", {"account": top["from"]}),
-            ("find_patterns", {}),
-            ("check_watchlist", {}),
-        ]
+    searched = any(call["tool"] == "list_payments" for call in evidence)
+    if not searched and not document["must_submit"]:
+        account = evidence[0]["highest_alerts"][0]["from"]
+        return [("list_payments", {"account": account, "order": "largest"})]
     findings = []
     for call in evidence:
         number = call["call"]
@@ -60,14 +55,14 @@ def investigate(document: dict[str, Any]) -> Calls:
                 "evidence": [f"F{number}.highest_risk_percent", f"F{number}.alerts"],
                 "confidence": 0.8,
             })  # fmt: skip
-        elif call["tool"] == "money_trail" and "sent_on_percent" in facts:
-            quick = facts["sent_on_percent"] >= 50
+        elif call["tool"] == "money_trail" and "percent_sent_on_within_24h" in facts:
+            percent = facts["percent_sent_on_within_24h"]
+            quick = percent >= 50
             account = call["inputs"]["account"]
             findings.append({
-                "claim": f"{account} sent on {facts['sent_on_percent']}% of the money it received"
-                         " within 24 hours",
+                "claim": f"{account} sent on {percent}% of the money it received within 24 hours",
                 "stance": "suspicious" if quick else "innocent",
-                "evidence": [f"F{number}.sent_on_percent", account],
+                "evidence": [f"F{number}.percent_sent_on_within_24h", account],
                 "confidence": 0.7,
             })  # fmt: skip
         elif call["tool"] == "find_patterns":

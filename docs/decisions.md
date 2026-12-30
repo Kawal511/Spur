@@ -452,7 +452,7 @@ Accepted, 2026-12-30, phase 3
 **Decision:** Every step sends one JSON document with the evidence collected so far, and the agent must answer by calling a tool.
 **Why:** It is shorter, works with any provider, and the saved state is simply the evidence.
 **If it gets too long:** The rows of the oldest results are left out first. The facts always stay.
-**Limits per case:** 5 turns, 12 tool calls and 40,000 tokens. Reaching one gives a partial report that says so.
+**Limits per case:** 4 turns, 6 extra tool calls and 40,000 tokens. Reaching one gives a partial report that says so.
 **Implementation:** `backend/spur/agents/single.py`.
 **Learn:** Decide what the model needs to see. Do not send everything because it is there.
 
@@ -470,7 +470,7 @@ Accepted, 2026-12-30, phase 3
 Accepted, 2026-12-30, phase 3
 
 **Problem:** A claim can cite a real payment and still state a wrong number.
-**Decision:** Tools return named facts, such as `F2.sent_on_percent`. A claim must cite the facts or payments that hold its numbers. The verifier repeats the tool call on fresh data and compares.
+**Decision:** Tools return named facts, such as `F2.percent_sent_on_within_24h`. A claim must cite the facts or payments that hold its numbers. The verifier repeats the tool call on fresh data and compares.
 **Checks, in order:** A tool returned this ID, the record exists, the fact comes out the same, every number and date in the sentence is in the cited evidence, and last a second model call judges whether the claim follows.
 **No answer means no:** A claim without a verdict is removed. Removed claims stay visible with the reason.
 **Limits:** Code proves that a number is real, not that it is used correctly: "14 senders" and "14 receivers" look the same to it. Only the second model call can catch that, and phase 5 will measure how often it does. Repeating a tool also cannot find a mistake in the tool itself, so tools have their own tests.
@@ -491,6 +491,7 @@ Accepted, 2026-12-30, phase 3
 
 **Problem:** On HI-Medium, alerts scored 80% or more were right 98.5% of the time. An agent that explains one away is probably wrong.
 **Decision:** If a case has an alert at 80% or more, "close" becomes "monitor", and the report shows the disagreement. A person can still close it.
+**Added after the first real cases:** "Close" also needs at least one confirmed finding that shows normal behaviour. Otherwise it becomes "monitor".
 **Why in code:** A model can ignore an instruction. It cannot ignore a rule that runs after it.
 **Learn:** Limit an agent most where a mistake costs most.
 
@@ -501,7 +502,7 @@ Accepted, 2026-12-30, phase 3
 **Decision:** The default is a fake model that follows fixed rules. Real models are `gpt-oss-120b` on Groq, then Gemini Flash-Lite, chosen in `.env`.
 **The fake model proves that the application works, not that an agent is good.** It cannot be combined with real models, so it can never step in silently. Every case shows which model was used.
 **Free limits on 2026-12-30:** Groq lists 100 requests, 200,000 tokens a day and 8,000 tokens a minute. Google shows its limits only inside an account, so ours are a cautious guess. Google may also use free requests to improve its products, which is acceptable because the data is synthetic.
-**Size of a case:** About 5,500 input tokens for a typical case and 7,900 at most in the first 32 trial cases. This is our own rough estimate with the fake model; real counts are still unknown.
+**Size of a real case:** 5,200 to 9,900 tokens and 3 or 4 model calls, measured on eight cases with `gpt-oss-120b`. The free limits then allow roughly 20 to 30 cases a day. A case takes about a minute, mostly waiting for the limit per minute.
 **Reaching a daily limit is not a failure:** the case waits, keeps its work, and continues later.
 **Learn:** Build against something predictable first, then connect the unpredictable part.
 
@@ -531,3 +532,26 @@ Accepted, 2026-12-30, for phase 5
 **Focus:** 699 of 1,053 cases have a highest score below 40%. Most alerts at that level are false alarms, so this is where an agent could help.
 **Postponed:** A second queue for payments below the alert limit. It would add many weak alerts before we know that the agent helps.
 **Learn:** Choose the opponents before you play, and include simple ones.
+
+## D-050: Do the routine checks before the AI starts
+Accepted, 2026-12-30, phase 3
+
+**Problem:** With the first real case, the agent used one tool per turn, never looked at the account history, and wrote one empty finding.
+**Decision:** Code now runs eight routine checks on both sides of the strongest alert. The agent starts with the results and can still ask for up to six more.
+**Why:** We already know which first checks are always needed. This costs no model call and nothing is forgotten.
+**Cost:** The agent makes fewer choices of its own. Phase 4 must use the same routine checks, or the comparison would be unfair.
+**Learn:** Let a model decide only where there is something to decide.
+
+## D-051: Check units, and which numbers belong together
+Accepted, 2026-12-30, phase 3
+
+**Problem:** The verifier accepted "$78,871 (83% of the incoming amount)" and "within 16 hours". All the numbers were real, but 83% belonged to other money, and 16 was a percentage.
+**Decision:** Four rules in code:
+- A number with a unit must match evidence with that unit.
+- A percentage from a money trail may stand only beside the totals of that same trail.
+- A clean watchlist, no pattern, or a type of business is recorded as neutral, even if the agent calls it innocent.
+- Special hyphens and spaces are replaced first, because they could hide an ID or a number.
+
+**Also:** The second model call now sees the whole tool result, not single numbers.
+**Known limits:** A claim can still be true but misleading, and strict rules also reject some honest claims. Phase 5 must count both.
+**Learn:** When a check misses something, ask which rule would have caught it. Do not only ask the model to be more careful.

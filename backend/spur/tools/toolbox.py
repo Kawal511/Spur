@@ -217,6 +217,7 @@ class Toolbox:
         if payments:
             facts["first_seen"] = when(payments[0].occurred_at)
         result = ToolResult(facts, records={inputs.account})
+        result.rows["note"] = "'Before' and 'since' mean before and since the first alert."
         if account not in self.data.members:
             result.rows["note"] = (
                 "This is a partner account, so only payments near the alerts are visible."
@@ -271,7 +272,7 @@ class Toolbox:
             "about_usd_sent_on_within_24h": round(sent_on),
         }
         if received:
-            facts["sent_on_percent"] = share(sent_on, received)
+            facts["percent_sent_on_within_24h"] = share(sent_on, received)
         if sent_on:
             facts["average_hours_held"] = round(sum(h * part for h, part in moved) / sent_on, 1)
         result = ToolResult(facts, records={inputs.account})
@@ -280,7 +281,12 @@ class Toolbox:
         largest_on = sorted(onward, key=lambda p: -passing[p.transaction_id])[: ROWS // 2]
         result.rows = {
             "largest_in": [self.row(p, result) for p in largest_in],
-            "largest_sent_on": [self.row(p, result) for p in largest_on],
+            "largest_sent_on": [
+                self.row(p, result) | {"about_usd_from_money_in": round(passing[p.transaction_id])}
+                for p in largest_on
+            ],
+            "note": "Covers the 72 hours before the first alert and the time since. Only part of a "
+            "payment may be money that came in shortly before it.",
         }
         return result
 

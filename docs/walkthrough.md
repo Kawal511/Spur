@@ -38,7 +38,7 @@ Banks flag suspicious transactions, but many alerts are false alarms and each on
 | Decision and error logs | Started |
 | Phase 1: database, loader, label lock, synthetic data, tests | Built |
 | Phase 2: risk model, alerts and [report](reports/phase2_risk_model.md) | Built |
-| Phase 3: cases, tools, one agent, verifier, approval, API and login | Built, tested with a fake model |
+| Phase 3: cases, tools, one agent, verifier, approval, API and login | Built, and tried on a few real cases |
 | Phases 4 to 7 | Not started |
 
 ## 3. The data
@@ -183,7 +183,7 @@ Suppose an agent says "91% of the money left within 6 hours" and cites some tran
 
 A claim that fails is removed from the report and saved with the reason.
 
-**How code finds the right number:** each tool result has named facts, such as `F2.sent_on_percent = 91.0`. The agent must cite them. The verifier runs the same tool again and compares, then checks that every number and date in the sentence is in the cited evidence.
+**How code finds the right number:** each tool result has named facts, such as `F2.percent_sent_on_within_24h = 91.0`. The agent must cite them. The verifier runs the same tool again and compares, then checks that every number and date in the sentence is in the cited evidence.
 
 ### Step 7: A person decides (phase 3)
 
