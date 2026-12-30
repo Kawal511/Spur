@@ -49,6 +49,14 @@ class ModelRefused(Exception):
     """A problem that trying again will not solve, such as a wrong key."""
 
 
+class NoAccess(Exception):
+    """The provider wants money or a valid key, or our own spending limit is reached.
+
+    It is not a kind of ModelRefused, because agents carry on after a refusal. An evaluation must
+    stop here instead, or it would grade answers that were never written.
+    """
+
+
 class Provider(Protocol):
     name: str
     model: str

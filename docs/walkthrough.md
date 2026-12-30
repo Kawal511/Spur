@@ -40,6 +40,7 @@ Banks flag suspicious transactions, but many alerts are false alarms and each on
 | Phase 2: risk model, alerts and [report](reports/phase2_risk_model.md) | Built |
 | Phase 3: cases, tools, one agent, verifier, approval, API and login | Built, and tried on a few real cases |
 | Phase 4: agent team, router, ask-the-case, defence against hidden instructions | Built, and tried on three real cases |
+| Phase 5: exam, graders, statistics, planted claims, rating page | Tools built and tested with the fake model. The exam has not been run |
 | Phases 4 to 7 | Not started |
 
 ## 3. The data
@@ -210,7 +211,7 @@ Normal code can be tested with "does 2 + 2 give 4?". An agent can word its answe
 
 ### 6.1 Build the exam
 
-We collect cases where we know the truth, mixing real laundering with hard false alarms. About 20 are for practice, where we improve the prompts. The rest are locked until the final run, because tuning on the exam questions would make the score meaningless.
+We draw 150 cases from days 9 and 10, some from every risk level, without looking at the answers. Practice uses other cases, from days 7 and 8. The exam is locked until the final run, because tuning on the exam questions would make the score meaningless. The code checks this: if a prompt or tool changes, the exam refuses to continue (D-060).
 
 Practice cases are used from phase 3 onward, so problems show up early. Phase 5 is the full, locked exam.
 
@@ -227,7 +228,7 @@ Practice cases are used from phase 3 onward, so problems show up early. Phase 5 
 
 ### 6.3 Compare systems
 
-The same cases go through six systems: ML only, single agent, full team, team without defence, team without verifier, and the routed system. Removing a part to see whether it mattered is called an **ablation**. If removing the defence agent changes nothing, it is not earning its cost.
+The same cases go through the single agent, the full team, the team without defence, the team without claim check, the routed system, and four simple rules without AI. The hardest rule to beat is "close under 20%, escalate the rest". Removing a part to see whether it mattered is called an **ablation**. If removing the defence agent changes nothing, it is not earning its cost.
 
 ### 6.4 Test the verifier and the security
 
@@ -290,7 +291,7 @@ These answers describe the design. Present them as results only after the parts 
 
 | Question | Recommendation |
 |---|---|
-| Which LLM runs the phase 5 evaluation? | Decide after the first cases with a real model, when real token use is known |
+| Do the agents beat the simple rule "close under 20%, escalate the rest"? | Unknown until the exam has run |
 
 Accepted on 28 December 2026: postponing five features, business profiles, and the split by days.
 

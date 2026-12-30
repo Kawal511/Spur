@@ -624,7 +624,7 @@ Accepted, 2026-12-30, phase 4
 1. Code hides notes that look like instructions, and such a case is never recommended for closing.
 2. Notes are cut to 80 characters and marked as untrusted. The judge and the report writer never see them.
 3. Every claim is checked by code and by another model. IDs, numbers and number words in the summary must come from checked claims.
-4. "Close" needs a confirmed innocent finding about behaviour before the alert, and a score under 80%.
+4. "Close" needs a confirmed innocent finding about behaviour before the alert, and a score under 80%. D-059 relaxed this for scores under 20%.
 5. A person decides.
 
 **Tested:** The detector finds all 56 attacks it was built with, but only 15 of 28 that were written first and kept aside. It raised no false alarm on 100,000 notes from our data, which all come from a few templates. So we also tested the worst case: a model that does everything the attacker wants. Rules 3, 4 and 5 held for both systems.
@@ -643,3 +643,35 @@ Accepted, 2026-12-30, phase 4
 - An answer in ask-the-case is given only if the second model could check it.
 
 **Learn:** If two readers misunderstand a name, change the name.
+
+## D-059: Low scores may be closed without proof
+Accepted by the owner, 2026-12-30, phase 5
+
+**Problem:** Agents could suggest closing only with a confirmed finding that shows normal behaviour. Many harmless cases have no such finding, so they ended as "monitor" and nobody saved time.
+**Decision:** An agent may also suggest closing when all of these are true: the highest score is under 20%, no confirmed finding is suspicious, and no payment note tries to give instructions.
+**Risk:** On days 7 and 8, 15 of the 243 cases under 20% were laundering. If an attacker's note is not detected, such a case can now be suggested for closing more easily. A person still makes every final decision.
+**Learn:** A safety rule that is too strict has a cost as well. Write both costs down before you change it.
+
+## D-060: How the exam works
+Accepted, 2026-12-30, phase 5
+
+**Problem:** It is easy to fool yourself with an evaluation: pick nice cases, change prompts after looking, or stop when the numbers look good.
+**Decision:** Everything is fixed in `evals/plan.py` before the first run.
+- **Cases:** 150 of the 562 cases from days 9 and 10, drawn by risk band without looking at labels. All 31 unclear cases (40 to 80%) are in. Results are weighted back to all 562.
+- **Frozen code:** the exam stores a fingerprint of the agents, tools, rules and plan. If one of them changes, the exam refuses to continue. The final exam can be created only once.
+- **Its own database:** `spur_eval` is a copy, so exam runs never appear in an analyst's history.
+- **One model per job:** `gpt-oss-120b` writes and Gemini checks. If one is not available the exam waits, so results are never mixed.
+- **Labels:** only `evals/grade.py` reads them, after the agents have finished, and it writes only totals.
+- **Main measure:** the share of right decisions, which means laundering escalated or a normal case closed. "Monitor" and failed runs count as undecided.
+- **Removed parts:** the runs without the defence or the claim check reuse the saved answers of the full team. So the only difference is the removed part, and it costs less.
+
+**Learn:** Write down how you will judge before you see the result.
+
+## D-061: Cerebras for the exam only
+Accepted by the owner, 2026-12-30, phase 5
+
+**Problem:** Groq's free limit is 200,000 tokens a day, which would take many weeks for the full exam.
+**Decision:** Use the $5 trial credit of Cerebras, which runs the same model, `gpt-oss-120b`. The normal app stays on Groq and Gemini, and its containers never get the Cerebras key.
+**Safety:** A spending stop at $4.50, calculated from the logged tokens at list prices. Answers that could not be read are not logged, so real spending is a little higher. Requests are never longer than with Groq, so the agents see the same evidence.
+**Not tested yet:** We have no key, so no real request has been sent to Cerebras.
+**Learn:** Put the spending limit into the code, not into your memory.

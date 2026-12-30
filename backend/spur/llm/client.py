@@ -10,12 +10,33 @@ from dataclasses import dataclass, field
 from uuid import UUID
 
 from spur.db.connection import connect
-from spur.llm.types import BadReply, ModelBusy, ModelRefused, Provider, Reply, Request
+from spur.llm.types import (
+    BadReply,
+    ModelBusy,
+    ModelRefused,
+    NoAccess,
+    Provider,
+    Reply,
+    Request,
+)
 
 logger = logging.getLogger("spur.llm")
 TRIES = 3
 LONGEST_WAIT = 65.0
-CHECKERS = {"claim checker"}
+LARGEST_REQUEST = 6000
+CHECKERS = {"claim checker", "report judge"}
+
+
+@dataclass(frozen=True)
+class Budget:
+    """Prices in dollars per million tokens, and the most that may be spent with one provider."""
+
+    input_price: float
+    output_price: float
+    limit: float
+
+    def cost(self, input_tokens: int, output_tokens: int) -> float:
+        return (input_tokens * self.input_price + output_tokens * self.output_price) / 1e6
 
 
 @dataclass
@@ -60,6 +81,8 @@ class Limiter:
 
 
 class ModelClient:
+    """With fallback off, each agent keeps to one model, so an evaluation never mixes models."""
+
     def __init__(
         self,
         providers: list[Provider],
@@ -67,6 +90,8 @@ class ModelClient:
         use_cache: bool = True,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
+        fallback: bool = True,
+        budgets: dict[str, Budget] | None = None,
     ) -> None:
         if not providers:
             raise ValueError("At least one model provider is needed")
@@ -74,18 +99,21 @@ class ModelClient:
         self.db_name = db_name
         self.use_cache = use_cache
         self.sleep = sleep
+        self.fallback = fallback
+        self.budgets = budgets or {}
         self.limits = {
             p.name: Limiter(p.requests_per_minute, p.tokens_per_minute, clock) for p in providers
         }
 
     @property
     def request_limit(self) -> int:
-        """The largest request, in estimated tokens, that every provider accepts in one minute."""
-        return min(p.tokens_per_minute for p in self.providers) - 2000
+        """The largest request, in estimated tokens. A generous provider gets no longer ones."""
+        return min(LARGEST_REQUEST, *(p.tokens_per_minute - 2000 for p in self.providers))
 
     def order(self, agent: str) -> list[Provider]:
         """Checkers use the last provider first: a model often misses its own mistakes (D-053)."""
-        return self.providers[::-1] if agent in CHECKERS else self.providers
+        order = self.providers[::-1] if agent in CHECKERS else self.providers
+        return order if self.fallback else order[:1]
 
     def largest_request(self, agent: str) -> int:
         """The largest request, in estimated tokens, for the provider this agent uses first."""
@@ -104,7 +132,9 @@ class ModelClient:
             except ModelBusy as busy:
                 logger.warning("%s", busy)
                 waits.append(busy.wait_seconds)
-            except (ModelRefused, BadReply) as problem:
+            except (ModelRefused, BadReply, NoAccess) as problem:
+                if isinstance(problem, NoAccess) and not self.fallback:
+                    raise
                 logger.warning("%s", problem)
                 refusals.append(str(problem))
         if waits:
@@ -116,6 +146,8 @@ class ModelClient:
         if self.use_cache and (saved := self._saved(key)):
             self._log(provider, request, saved, run_id, cached=True, milliseconds=0)
             return saved
+        if self.spent(provider.name) >= self.limit_for(provider.name):
+            raise NoAccess(f"The spending limit for {provider.name} is reached")
         size = request.estimated_tokens()
         if size > provider.tokens_per_minute:
             raise ModelRefused(f"The request is too large for {provider.name}")
@@ -143,6 +175,21 @@ class ModelClient:
             return reply
         assert problem is not None
         raise problem
+
+    def limit_for(self, name: str) -> float:
+        return self.budgets[name].limit if name in self.budgets else float("inf")
+
+    def spent(self, name: str) -> float:
+        """Dollars spent with a provider that has a budget. Answers from the cache cost nothing."""
+        if name not in self.budgets:
+            return 0.0
+        with connect("app", self.db_name) as conn:
+            used = conn.execute(
+                """SELECT coalesce(sum(input_tokens), 0), coalesce(sum(output_tokens), 0)
+                   FROM ops.llm_calls WHERE provider = %s AND NOT cached""",
+                (name,),
+            ).fetchone()
+        return self.budgets[name].cost(*used)
 
     def _saved(self, key: str) -> Reply | None:
         with connect("app", self.db_name) as conn:

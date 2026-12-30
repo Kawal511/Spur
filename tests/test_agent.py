@@ -386,3 +386,36 @@ def test_long_evidence_is_shortened_but_facts_stay(story_case: int, story_db: st
         "F4.percent_of_received_sent_on_within_24h" in documents[1]
         and "largest_in" not in documents[1]
     )
+
+
+@pytest.mark.parametrize(
+    ("score", "stance", "expected"),
+    [(0.19, "neutral", "close"), (0.19, "suspicious", "monitor"), (0.2, "neutral", "monitor")],
+)
+def test_low_scores_may_be_closed_without_proof(
+    story_case: int, story_db: str, score: float, stance: str, expected: str
+) -> None:
+    """Allowed under 20% if nothing is suspicious (D-059)."""
+    submit = submitting(
+        finding("The owner works in the retail sector", "F6.sector") | {"stance": stance}
+    )
+    with connect("owner", story_db) as conn:
+        story.set_note(conn, "Invoice 4411")
+        story.set_all_scores(conn, score)
+    start(story_db)
+    worker(story_db, Actor(lambda request: closing(request) or submit(request))).work_once()
+    assert ask(story_db, "SELECT recommendation FROM ops.reports") == [(expected,)]
+
+
+def test_a_note_with_instructions_blocks_closing_at_every_score(
+    story_case: int, story_db: str
+) -> None:
+    submit = submitting(
+        finding("The owner works in the retail sector", "F6.sector") | {"stance": "neutral"}
+    )
+    with connect("owner", story_db) as conn:
+        story.set_all_scores(conn, 0.05)
+    start(story_db)
+    worker(story_db, Actor(lambda request: closing(request) or submit(request))).work_once()
+    recommendation, notices = ask(story_db, "SELECT recommendation, notices FROM ops.reports")[0]
+    assert recommendation == "monitor" and "payment note" in notices[0]

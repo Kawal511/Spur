@@ -62,6 +62,23 @@ def open_checkpointer(db_name: str | None = None) -> Iterator[PostgresSaver]:
         yield PostgresSaver(conn, serde=JsonPlusSerializer(allowed_msgpack_modules=None))  # type: ignore[arg-type]
 
 
+def carry_on(
+    graph: CompiledStateGraph, run_id: str, case_id: int, settings: dict[str, Any]
+) -> None:
+    """Start a run, or continue it after its last saved step, until it waits for a person."""
+    config: Any = {"configurable": {"thread_id": run_id}}
+    saved = graph.get_state(config)
+    if not saved.values:
+        start = {
+            "run_id": run_id, "case_id": case_id, "hidden": settings.get("hidden", []),
+            "planted_notes": settings.get("planted_notes", {}),
+            "without": settings.get("without", []),
+        }  # fmt: skip
+        graph.invoke(start, config)
+    elif saved.next and not saved.interrupts:
+        graph.invoke(None, config)
+
+
 class Worker:
     def __init__(self, client: ModelClient, db_name: str | None = None) -> None:
         self.db_name = db_name
@@ -124,14 +141,7 @@ class Worker:
                        WHERE case_id = %s AND status = 'queued'""",
                     (case_id,),
                 )
-        saved = graph.get_state(config)
-        if not saved.values:
-            start = {
-                "run_id": job.run_id, "case_id": case_id, "hidden": settings.get("hidden", []),
-            }  # fmt: skip
-            graph.invoke(start, config)
-        elif saved.next and not saved.interrupts:
-            graph.invoke(None, config)
+        carry_on(graph, job.run_id, case_id, settings)
         if job.kind == "decide" and graph.get_state(config).next:
             graph.invoke(Command(resume=decision), config)
         with connect("app", self.db_name) as conn:

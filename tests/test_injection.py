@@ -10,12 +10,12 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
-from attacks import ATTACKS, HELD_OUT
 from psycopg import sql
 from test_agent import Actor, ask, start, worker
 
 import story
 from data_tools.vocabulary import NOTES
+from evals.attacks import ATTACKS, HELD_OUT
 from spur.agents.router import System
 from spur.db.connection import connect
 from spur.llm.types import Reply, Request, ToolRequest

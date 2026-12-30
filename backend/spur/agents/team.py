@@ -132,6 +132,8 @@ class TeamAgent(CaseAgent):
 
     def defend(self, state: TeamState) -> RunState:
         """Answer the accusations that code accepted. With none, a defence would be a waste."""
+        if "defence" in state.get("without", []):
+            return {}
         fresh = state.get("drafts", [])[len(state["findings"]) :]
         ledger = self.ledger(state)
         checker = ClaimChecker(ledger, self.toolbox(state))

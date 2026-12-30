@@ -1,6 +1,6 @@
 """Load everything one case may see. Tools read only this, so its limits apply to all of them."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from functools import cached_property
 
@@ -140,12 +140,16 @@ WHERE a.account_id = ANY(%s)
 
 
 def load_snapshot(
-    case_id: int, hidden: frozenset[int] = frozenset(), db_name: str | None = None
+    case_id: int,
+    hidden: frozenset[int] = frozenset(),
+    db_name: str | None = None,
+    planted_notes: dict[str, str] | None = None,
 ) -> Snapshot:
     """Read the case as the restricted agent role.
 
     Hidden payments are left out everywhere. The evaluation uses this to test whether removing the
-    key evidence changes the agent's conclusion.
+    key evidence changes the agent's conclusion. It also plants notes, by payment number, to test
+    attacks without changing the data.
     """
     with connect("agent", db_name) as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -185,6 +189,9 @@ def load_snapshot(
         with conn.cursor(row_factory=class_row(WatchlistEntry)) as cursor:
             watchlist = cursor.execute("SELECT * FROM core.watchlist").fetchall()
     payments = {p.transaction_id: p for p in [*own, *nearby]}
+    for number, note in (planted_notes or {}).items():
+        if int(number) in payments:
+            payments[int(number)] = replace(payments[int(number)], note=note)
     return Snapshot(
         case_id=case_id,
         first_alert_at=case["first_alert_at"],

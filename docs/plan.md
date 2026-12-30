@@ -1,6 +1,6 @@
 # Spur: Backend Design and Seven-Phase Plan
 
-Status: approved on 28 December 2026. Phases 1 to 4 are built. The agents have been tried on a few real cases, but their quality is not measured yet.
+Status: approved on 28 December 2026. Phases 1 to 4 are built. The tools of phase 5 are built too, but the exam has not been run, so the quality of the agents is not measured yet.
 Reasoning for each choice is in [decisions.md](decisions.md) (D-numbers). Problems are in [error.md](error.md) (E-numbers).
 
 ## 1. The seven phases
@@ -178,7 +178,20 @@ ML only, single agent, full team, team without defence, team without verifier, r
 ### Statistics
 - Bootstrap 95% confidence intervals on every headline number.
 - McNemar's test for paired decisions, because every system sees the same cases.
-- About 20 development cases for tuning prompts, and a locked test set that is run only for final results.
+- Practice uses cases from days 7 and 8. The exam uses 150 cases from days 9 and 10 and runs once (D-060).
+
+### How to run it
+| Step | Command |
+|---|---|
+| 1. Copy the database, once | `uv run python -m evals.run database` |
+| 2. Draw the cases and freeze the code | `uv run python -m evals.run create practice` (or `final`) |
+| 3. Run it; stop and continue at any time | `uv run python -m evals.run go practice` |
+| 4. Test the claim checker | `uv run python -m evals.planted practice` |
+| 5. Let the AI judge score reports | `uv run python -m evals.judge score practice` |
+| 6. Make the page where you rate reports | `uv run python -m evals.judge sheet practice` |
+| 7. Grade and write the report | `uv run python -m evals.report practice` |
+
+Only step 7 reads the labels.
 
 ### Resume numbers
 These stay **unknown** until phase 5 produces them.
@@ -196,7 +209,7 @@ If the single agent beats the team, that is what gets reported.
 
 ## 6. Open questions
 
-**Q1. Which LLM runs the evaluation?** This affects how big the evaluation can be.
+**Q1. Which LLM runs the evaluation?** Answered: option C, with the trial credit of Cerebras (D-061). This affects how big the evaluation can be.
 Groq's published table lists 100 requests and 200,000 tokens per day for each of its main text models. If a full-team case uses about 30,000 tokens (an estimate), that is roughly 6 cases a day, so one system on 200 cases takes about a month.
 
 | Option | Good | Bad |

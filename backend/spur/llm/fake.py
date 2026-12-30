@@ -12,8 +12,8 @@ from spur.llm.types import BadReply, Reply, Request, ToolRequest
 class FakeModel:
     name = "fake"
     model = "fixed-rules-1"
-    requests_per_minute = 100_000
-    tokens_per_minute = 100_000
+    requests_per_minute = 1_000_000
+    tokens_per_minute = 1_000_000_000
 
     def ask(self, request: Request) -> Reply:
         document = json.loads(request.document)
@@ -28,6 +28,7 @@ class FakeModel:
             "defence": defend,
             "judge": judge_case,
             "case answers": answer_question,
+            "report judge": judge_report,
         }
         if request.agent not in answers:
             raise BadReply(f"The fake model does not know the agent {request.agent}")
@@ -146,6 +147,11 @@ def write_report(document: dict[str, Any]) -> Calls:
 def judge_case(document: dict[str, Any]) -> Calls:
     _, answer = write_report(document)[0]
     return [("judge_case", answer | {"data_could_answer": answer["recommendation"] == "monitor"})]
+
+
+def judge_report(document: dict[str, Any]) -> Calls:
+    answers = dict.fromkeys(document["questions"], True)
+    return [("rate_report", answers | {"why": "Fixed answer from the fake model"})]
 
 
 def answer_question(document: dict[str, Any]) -> Calls:

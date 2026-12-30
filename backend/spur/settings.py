@@ -23,4 +23,8 @@ class Settings(BaseSettings):
     groq_model: str = "openai/gpt-oss-120b"
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.5-flash-lite"
+    cerebras_api_key: SecretStr | None = None
+    cerebras_model: str = "gpt-oss-120b"
+    cerebras_budget_usd: float = 4.5
+    eval_providers: str = "cerebras,gemini"
     cookie_secure: bool = True

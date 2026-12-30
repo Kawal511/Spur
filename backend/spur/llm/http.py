@@ -6,7 +6,15 @@ from typing import Any
 import httpx
 from pydantic import SecretStr, ValidationError
 
-from spur.llm.types import BadReply, ModelBusy, ModelRefused, Reply, Request, ToolRequest
+from spur.llm.types import (
+    BadReply,
+    ModelBusy,
+    ModelRefused,
+    NoAccess,
+    Reply,
+    Request,
+    ToolRequest,
+)
 
 MAX_ANSWER_TOKENS = 2000
 DEFAULT_WAIT = 30.0
@@ -59,6 +67,8 @@ class HttpProvider:
             raise BadReply(
                 f"{self.name} wrote a tool call that does not fit: {response.text[:300]}"
             )
+        if response.status_code in (401, 402, 403):
+            raise NoAccess(f"{self.name} gives no access ({response.status_code})")
         if response.status_code >= 400:
             raise ModelRefused(f"{self.name} refused the request ({response.status_code})")
         return read_reply(response)

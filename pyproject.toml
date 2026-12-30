@@ -46,7 +46,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["backend/spur", "data_tools", "ml"]
+packages = ["backend/spur", "data_tools", "evals", "ml"]
 
 [tool.pytest.ini_options]
 addopts = "--tb=short"  # longer error texts print arguments, which can be passwords
@@ -65,4 +65,4 @@ ignore = ["S101"]
 "ml/report.py" = ["E402", "E501"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["conftest", "story", "test_habits", "data_tools", "ml", "spur"]
+known-first-party = ["conftest", "story", "test_habits", "data_tools", "evals", "ml", "spur"]

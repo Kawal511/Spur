@@ -4,7 +4,7 @@
 
 Spur is a learning project. The goal is to turn raw transaction alerts into evidence-backed case files, with a human making every decision. It runs on synthetic data and makes no claim to catch real criminals.
 
-Current state: phases 1 to 4 of 7 are built: the database, a risk model that raises alerts, and AI agents that investigate a case until a person decides. Simple cases go to one agent, the others to a team. The agents have been tried on a few real cases, but their quality has not been measured yet. The user interface does not exist yet. See [the plan](docs/plan.md).
+Current state: phases 1 to 4 of 7 are built: the database, a risk model that raises alerts, and AI agents that investigate a case until a person decides. Simple cases go to one agent, the others to a team. The tools to evaluate the agents are built as well, but the evaluation has not been run, so their quality is not known yet. The user interface does not exist yet. See [the plan](docs/plan.md).
 
 ## Run it
 
@@ -70,6 +70,17 @@ uv run python -m spur.api.add_user your-name analyst
 Open http://127.0.0.1:8000/docs to see and try every request. The roles are `analyst` (investigates and decides), `manager` (reads cases and history) and `admin` (manages users).
 
 By default the agent uses the fake model. To use a real one, put your own key in `.env`, set `SPUR_LLM_PROVIDERS=groq` (or `groq,gemini`), and run `docker compose up -d`. If your `.env` is from an older version, run `uv run python -m data_tools.init_env` first to add the new settings.
+
+## Evaluate the agents
+
+The evaluation works on its own copy of the database and can be stopped and continued at any time. [The plan](docs/plan.md) explains each step. Try it with the free fake model first by setting `SPUR_EVAL_PROVIDERS=fake` in `.env`:
+
+```
+uv run python -m evals.run database
+uv run python -m evals.run create practice
+uv run python -m evals.run go practice
+uv run python -m evals.report practice
+```
 
 ## Test
 

@@ -278,11 +278,11 @@ Solved, 2026-12-30, phase 4
 **Fix:** Setups now wait for each other, and test errors use the short form. Test runs can use separate databases through `SPUR_TEST_SUFFIX`.
 **Learn:** Error messages are output too. Check what they reveal.
 
-## E-030: Programs on this PC sometimes wait almost a minute for the database
-Open, 2026-12-30, phase 4
+## E-030: Fake-model runs stopped for almost a minute
+Solved, 2026-12-30, phase 5
 
-**Symptom:** Twice, all programs that used the database from Windows stopped for about 45 to 55 seconds and then went on. Both times several programs were running at once.
-**Checked:** The new lock in the setup does not block other connections. During the second stop the database itself had no waiting queries and no locks.
-**Cause:** Unknown. Every agent step opens new connections, so Docker's network bridge between Windows and the container is a suspect. This is not proven.
-**Effect:** Slower trials on this PC. No run failed. Whether the worker inside Docker is affected has not been checked.
-**Learn:** Write down what was ruled out, even when the cause is not found.
+**Symptom:** In long batches with the fake model, everything stopped for about 50 seconds and then went on. We first blamed the database, then Docker's network.
+**Cause:** Our own usage limiter. The fake model had a made-up limit of 100,000 tokens a minute. A large batch reached it and waited for the next minute, just as it should with a real provider.
+**Found by:** A small watchdog that printed what each thread was doing during the stop. It pointed at the limiter at once.
+**Fix:** The fake model has practically no limit now. 41 exam tasks take 74 seconds.
+**Learn:** Do not guess where a program waits. Ask it.

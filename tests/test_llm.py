@@ -6,10 +6,18 @@ from pydantic import SecretStr
 
 from spur.agents import prompts
 from spur.db.connection import connect
-from spur.llm.client import Limiter, ModelClient
+from spur.llm.client import Budget, Limiter, ModelClient
 from spur.llm.http import HttpProvider
 from spur.llm.setup import make_client
-from spur.llm.types import BadReply, ModelBusy, ModelRefused, Reply, Request, ToolRequest
+from spur.llm.types import (
+    BadReply,
+    ModelBusy,
+    ModelRefused,
+    NoAccess,
+    Reply,
+    Request,
+    ToolRequest,
+)
 from spur.settings import Settings
 
 REQUEST = Request(agent="tester", instructions="Be brief", document="{}", tools=[])
@@ -143,7 +151,9 @@ def test_a_normal_web_reply() -> None:
         (429, {}, ModelBusy),
         (503, {}, ModelBusy),
         (400, {"error": {"code": "tool_use_failed"}}, BadReply),
-        (401, {"error": "bad key secret-key"}, ModelRefused),
+        (401, {"error": "bad key secret-key"}, NoAccess),
+        (402, {"error": "no credit"}, NoAccess),
+        (404, {}, ModelRefused),
         (200, chat(None), BadReply),
         (200, chat([{"function": {"name": "go", "arguments": "{broken"}}]), BadReply),
         (200, chat([{"function": {"name": "go", "arguments": "[1]"}}]), BadReply),
@@ -190,3 +200,38 @@ def test_the_same_bad_answer_is_not_requested_three_times(
     first = Scripted(BadReply("odd"), BadReply("odd"))
     assert client(story_db, pauses, first, Scripted(GOOD, name="backup")).ask(REQUEST) == GOOD
     assert first.asked == 2
+
+
+def test_a_provider_without_access_is_replaced_only_when_that_is_allowed(
+    story_case: int, story_db: str, pauses: list[float]
+) -> None:
+    broke, backup = Scripted(NoAccess("no credit"), NoAccess("no credit")), Scripted(GOOD, name="b")
+    assert client(story_db, pauses, broke, backup).ask(REQUEST) == GOOD
+    strict = ModelClient([broke, backup], story_db, use_cache=False, fallback=False)
+    with pytest.raises(NoAccess, match="no credit"):
+        strict.ask(REQUEST)
+
+
+def test_without_fallback_each_agent_keeps_its_own_model(story_db: str) -> None:
+    writer, checker = Scripted(name="writer"), Scripted(name="checker")
+    strict = ModelClient([writer, checker], story_db, fallback=False)
+    assert strict.order("judge") == [writer] and strict.order("claim checker") == [checker]
+
+
+def test_spending_stops_at_the_limit(story_case: int, story_db: str) -> None:
+    """GOOD costs 10 x $1 + 5 x $2 per million, so two answers cost $0.00004."""
+    provider = Scripted(GOOD, GOOD, GOOD)
+    budgets = {"scripted": Budget(1, 2, 0.00004)}
+    strict = ModelClient([provider], story_db, use_cache=False, fallback=False, budgets=budgets)
+    strict.ask(REQUEST)
+    strict.ask(REQUEST)
+    assert strict.spent("scripted") == pytest.approx(0.00004)
+    with pytest.raises(NoAccess, match="spending limit"):
+        strict.ask(REQUEST)
+    assert provider.asked == 2
+
+
+def test_cerebras_has_a_budget() -> None:
+    settings = Settings(cerebras_api_key="a", gemini_api_key="b", cerebras_budget_usd=2)
+    made = make_client(settings, order="cerebras,gemini", fallback=False)
+    assert made.describe()[0] == "cerebras:gpt-oss-120b" and made.budgets["cerebras"].limit == 2

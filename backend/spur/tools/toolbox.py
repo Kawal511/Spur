@@ -67,8 +67,9 @@ def share(part: float, whole: float) -> float:
 class Toolbox:
     """The tools for one case. Accounts outside the case and its direct partners are refused."""
 
-    def __init__(self, snapshot: Snapshot) -> None:
+    def __init__(self, snapshot: Snapshot, filter_notes: bool = True) -> None:
         self.data = snapshot
+        self.filter_notes = filter_notes
         self.tools: dict[str, tuple[type[Inputs], Callable[[Any], ToolResult], str]] = {
             "account_history": (
                 AccountInputs,
@@ -156,7 +157,7 @@ class Toolbox:
         if p.transaction_id in self.data.alerts:
             shown["alert"] = True
         if p.note:
-            shown["note_untrusted"] = safe_note(p.note)[0]
+            shown["note_untrusted"] = safe_note(p.note)[0] if self.filter_notes else p.note
         return shown
 
     def flagged(self) -> list[Payment]:

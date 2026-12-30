@@ -40,6 +40,7 @@ logger = logging.getLogger("spur.agent")
 MAX_EXTRA_CALLS = 6
 MAX_TOKENS = 40_000
 NEVER_CLOSE_FROM = 0.8
+CLOSE_WITHOUT_PROOF_BELOW = 0.2
 OUTCOME_STATUS = {"close": "closed", "monitor": "monitoring", "escalate": "escalated"}
 
 TOOL_MESSAGES = {
@@ -54,11 +55,17 @@ TOOL_MESSAGES = {
 
 
 class RunState(TypedDict, total=False):
-    """Parallel steps add to ledger, drafts, notices and tokens. The rest is replaced."""
+    """Parallel steps add to ledger, drafts, notices and tokens. The rest is replaced.
+
+    Only the evaluation sets hidden, planted_notes and without. The last one switches off the
+    "defence", the "claim check" or the "note filter", to measure what each of them is worth.
+    """
 
     run_id: str
     case_id: int
     hidden: list[int]
+    planted_notes: dict[str, str]
+    without: list[str]
     ledger: Annotated[list[dict[str, Any]], add]
     routine: int
     refused: list[str]
@@ -95,7 +102,9 @@ class CaseAgent:
 
     def toolbox(self, state: RunState) -> Toolbox:
         hidden = frozenset(state.get("hidden", []))
-        return Toolbox(load_snapshot(state["case_id"], hidden, self.db_name))
+        notes = state.get("planted_notes")
+        snapshot = load_snapshot(state["case_id"], hidden, self.db_name, notes)
+        return Toolbox(snapshot, "note filter" not in state.get("without", []))
 
     def ledger(self, state: RunState) -> list[LedgerEntry]:
         return [LedgerEntry.model_validate(entry) for entry in state["ledger"]]
@@ -225,7 +234,12 @@ class CaseAgent:
         checker = ClaimChecker(self.ledger(state), self.toolbox(state))
         checked = [checker.check(Draft.model_validate(draft["draft"])) for draft in fresh]
         written = [i for d, i in zip(fresh, checked, strict=True) if d["agent"] != ROUTINE]
-        notices, tokens = second_check(self.client, state["run_id"], checker, written)
+        notices, tokens = [], 0
+        if "claim check" in state.get("without", []):
+            for item in checked:
+                item.problem = None
+        else:
+            notices, tokens = second_check(self.client, state["run_id"], checker, written)
         findings = [
             {
                 "number": number,
@@ -324,7 +338,8 @@ class CaseAgent:
             )
             for f in findings
         )
-        if not shows_normal:
+        accused = any(f["stance"] == "suspicious" for f in findings)
+        if not shows_normal and (accused or highest >= CLOSE_WITHOUT_PROOF_BELOW):
             doubts.append((
                 "no confirmed finding shows normal behaviour",
                 "Which normal business explains these payments?",
@@ -335,7 +350,9 @@ class CaseAgent:
                 f"{100 * NEVER_CLOSE_FROM:.0f}% or more are never recommended for closing",
                 "Why does the risk model see high risk where the findings look normal?",
             ))  # fmt: skip
-        if any(safe_note(p.note)[1] for p in toolbox.data.recent if p.note):
+        if toolbox.filter_notes and any(
+            safe_note(p.note)[1] for p in toolbox.data.recent if p.note
+        ):
             doubts.append((
                 "a payment note in this case tries to give instructions",
                 "Who wrote the payment note that tries to give instructions, and why?",

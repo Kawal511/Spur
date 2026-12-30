@@ -82,6 +82,10 @@ def set_highest_score(conn: Connection, score: float) -> None:
     conn.execute("UPDATE ops.alerts SET score = %s WHERE transaction_id = %s", (score, SEND_ON_ID))
 
 
+def set_all_scores(conn: Connection, score: float) -> None:
+    conn.execute("UPDATE ops.alerts SET score = %s", (score,))
+
+
 def set_note(conn: Connection, note: str) -> None:
     conn.execute(
         "UPDATE core.payment_notes SET note = %s WHERE transaction_id = %s", (note, SEND_ON_ID)
@@ -97,5 +101,6 @@ def reset(db_name: str) -> None:
                checkpoints.checkpoint_writes"""
         )
         conn.execute("UPDATE ops.cases SET status = 'new'")
+        set_all_scores(conn, 0.5)
         set_highest_score(conn, 0.7)
         set_note(conn, TRICK)
