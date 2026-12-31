@@ -25,11 +25,11 @@ export function ResultsPage() {
         </div>
         <div className="stack">
           {best && best.precision !== null && best.recall !== null && (
-            <Card tone="ink" title={`${Math.round(100 * best.precision)} of 100 flagged payments were laundering`} over="Risk model">
-              <p>It found {Math.round(100 * best.recall)} of every 100 laundering payments, in {payments?.toLocaleString("en-US")} payments with {laundering?.toLocaleString("en-US")} laundering ones.</p>
+            <Card tone="ink" title={`${Math.round(100 * best.precision)}% of the alerts were right`} over="Risk model">
+              {payments && laundering ? <p>A random pick is right {(100 * laundering / payments).toFixed(2)}% of the time, so this is about {Math.round(best.precision * payments / laundering).toLocaleString("en-US")} times better.</p> : null}
+              <p style={{ marginTop: 8 }}>It found {Math.round(100 * best.recall)}% of all laundering{payments ? ` among ${payments.toLocaleString("en-US")} payments` : ""}.</p>
             </Card>
           )}
-          <Card tone="blue" calm title="The agents have no final result yet"><p>Their final exam has not been run. Its numbers appear here afterwards, and nothing is estimated before that.</p></Card>
           <Panel title="What people decided">
             {decisions.total ? <Pairs rows={[["Decisions", decisions.total], ["Draft approved", decisions.approved], ["Draft changed", decisions.edited], ["Draft rejected", decisions.rejected]]} /> : <p>Nobody has decided a case yet.</p>}
           </Panel>
