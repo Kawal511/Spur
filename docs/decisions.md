@@ -730,3 +730,25 @@ Accepted, 2026-12-31, phase 6
 **Why:** The home page can group cases before any agent has run, and without AI cost.
 **Limit:** A pattern is a shape, not a verdict. For 746 of 1,053 cases our rules found none, and 75 of those have a high risk score. The home page says this.
 **Learn:** Show what your rules missed. An empty group is information too.
+
+## D-067: Close up to 25%, and do not count a large payment alone
+Accepted by the owner, 2026-12-31, phase 5, after the third practice exam. Changes D-059.
+
+**Problem:** In four low-score cases the team was wrong where the simple rule was right. In two, the agents wanted to close and our own rule changed it to "monitor". In the other two, "larger than usual" outweighed a low score. All four had the same weak sign: the payment is larger than usual for the account.
+**Decision:**
+- An agent may suggest closing without proof of normal behaviour under **25%** instead of 20%.
+- A finding that only compares amounts and counts with the usual size is marked "size only". It no longer blocks closing in that range, and the judge is told that such findings alone are no reason to escalate or monitor when few such cases were laundering. New partners, money that is passed on, loops and silence still count in full.
+- Unchanged: 80% or more is never suggested for closing, a note with instructions blocks closing, and a person makes every final decision.
+
+**Why 25% and not 40%:** The owner first chose 40%, because on average 12% of the cases between 20 and 40% were laundering. A closer look at days 7 and 8 showed that the average hid a jump:
+
+| Score | Cases | Laundering |
+|---|---|---|
+| 15 to 20% | 229 | 14 (6%) |
+| 20 to 25% | 70 | 6 (9%) |
+| 25 to 30% | 22 | 3 (14%) |
+| 30 to 35% | 15 | 4 (27%) |
+
+In a replay of the saved reports, 40% would have closed two laundering cases, with scores of 27 and 32%.
+**Risk:** The steps are small, so the shares are rough. If a real case shows nothing but a large payment and has a low score, it can now be suggested for closing.
+**Learn:** An average can hide a cliff. Look at the steps before you move a limit.

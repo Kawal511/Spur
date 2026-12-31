@@ -6,7 +6,7 @@ import pytest
 import story
 from spur.tools.snapshot import Payment, load_snapshot
 from spur.tools.toolbox import Toolbox
-from spur.verification.claims import ClaimChecker, Draft, LedgerEntry
+from spur.verification.claims import ClaimChecker, Draft, LedgerEntry, only_about_size
 from spur.verification.numbers import Allowed, unsupported
 
 ACCOUNT = f"A-{story.COLLECTOR}"
@@ -297,3 +297,21 @@ def test_the_time_between_two_cited_payments_may_be_stated(checker: ClaimChecker
     ids = paid_in, f"T-{story.SEND_ON_ID}"
     assert problem(checker, f"The money left {hours} hours after it came in", *ids) is None
     assert problem(checker, f"The money left {hours + 5} hours after it came in", *ids) is not None
+
+
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        (["F3.typical_payment_usd_before", "F3.typical_payment_usd_since"], True),
+        (["F3.typical_payment_usd_before", "F3.payments_out_since"], True),
+        (["F3.payments_out_before", "F3.payments_out_since"], False),
+        (["F3.typical_payment_usd_before", "F3.new_partners_since"], False),
+        (["F3.typical_payment_usd_before", "F3.quiet_days_before_alert"], False),
+        (["F3.typical_payment_usd_before", "F2.about_usd_in"], False),
+        ([], False),
+    ],
+)
+def test_only_a_comparison_with_the_usual_size_is_called_that(
+    names: list[str], expected: bool
+) -> None:
+    assert only_about_size(names, {"F2": "money_trail", "F3": "account_history"}) == expected

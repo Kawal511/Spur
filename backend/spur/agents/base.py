@@ -33,6 +33,7 @@ from spur.verification.claims import (
     Draft,
     LedgerEntry,
     evidence_items,
+    only_about_size,
 )
 from spur.verification.numbers import IDS, Allowed, plain_text, unsupported
 
@@ -40,7 +41,7 @@ logger = logging.getLogger("spur.agent")
 MAX_EXTRA_CALLS = 6
 MAX_TOKENS = 40_000
 NEVER_CLOSE_FROM = 0.8
-CLOSE_WITHOUT_PROOF_BELOW = 0.2
+CLOSE_WITHOUT_PROOF_BELOW = 0.25
 PAST_CASES = ((0.2, 6), (0.4, 12), (0.8, 67), (1.01, 99))
 OUTCOME_STATUS = {"close": "closed", "monitor": "monitoring", "escalate": "escalated"}
 
@@ -261,6 +262,9 @@ class CaseAgent:
     def confirmed(self, state: RunState) -> list[dict[str, Any]]:
         return [finding for finding in state["findings"] if finding["problem"] is None]
 
+    def tools_used(self, state: RunState) -> dict[str, str]:
+        return {f"F{entry['number']}": entry["tool"] for entry in state["ledger"]}
+
     def highest_score(self, toolbox: Toolbox) -> float:
         return max(alert.score for alert in toolbox.data.alerts.values())
 
@@ -274,11 +278,12 @@ class CaseAgent:
         highest: float,
     ) -> tuple[dict[str, Any], int]:
         """Let a model weigh the checked findings. It never sees the raw evidence or the notes."""
-        findings = self.confirmed(state)
+        findings, tools = self.confirmed(state), self.tools_used(state)
         plain = " ".join(finding["claim"].rstrip(".") + "." for finding in findings)
         view = [
             {"by": f["agent"], "claim": f["claim"], "stance": f["stance"],
              "confidence": f["confidence"]}
+            | ({"size_only": True} if only_about_size(f["values"], tools) else {})
             for f in findings
         ]  # fmt: skip
         request = Request(
@@ -326,7 +331,7 @@ class CaseAgent:
         question = verdict["open_question"] or None
         new = [verdict["problem"]] if verdict["problem"] else []
         doubts = []
-        tools = {f"F{entry['number']}": entry["tool"] for entry in state["ledger"]}
+        tools = self.tools_used(state)
         shows_normal = any(
             f["stance"] == "innocent"
             and any(
@@ -335,7 +340,10 @@ class CaseAgent:
             )
             for f in findings
         )
-        accused = any(f["stance"] == "suspicious" for f in findings)
+        accused = any(
+            f["stance"] == "suspicious" and not only_about_size(f["values"], tools)
+            for f in findings
+        )
         if not shows_normal and (accused or highest >= CLOSE_WITHOUT_PROOF_BELOW):
             doubts.append((
                 "no confirmed finding shows normal behaviour",

@@ -1,6 +1,7 @@
 """Check claims against the ledger with plain code, before any model gives an opinion."""
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -23,6 +24,13 @@ KINDS = {"T": "transaction", "A": "account", "W": "watchlist", "F": "fact"}
 BEHAVIOUR_TOOLS = {"account_history", "money_trail", "list_payments"}
 NEUTRAL_FACTS = {"payments_just_under_10000_usd", "cash_payments"}
 EARLIER_RELATION = "earlier_payments_between_sides"
+USUAL_SIZE = {"typical_payment_usd_before", "typical_payment_usd_since"}
+SIZE_FACTS = USUAL_SIZE | {
+    f"{fact}_{way}_{period}"
+    for fact in ("about_usd", "payments")
+    for way in ("in", "out")
+    for period in ("before", "since")
+}
 FIXED_HOURS = {"money_trail": (24, 72), "find_relays": (72,)}
 FIXED_AMOUNTS = {"payments_just_under_10000_usd": (9_000, 10_000)}
 OPINION = re.compile(
@@ -74,6 +82,18 @@ class Checked:
     allowed: Allowed
     problem: str | None = None
     by_code_only: bool = False
+
+
+def only_about_size(names: Iterable[str], tools: dict[str, str]) -> bool:
+    """True if a claim rests on nothing but amounts and counts compared with the usual size.
+
+    Many normal accounts sometimes pay more than usual, so this alone says little (D-067). New
+    partners, money that is passed on, loops and silence are other facts, and count in full.
+    """
+    facts = [name.partition(".") for name in names]
+    return any(fact in USUAL_SIZE for _, _, fact in facts) and all(
+        tools.get(call) == "account_history" and fact in SIZE_FACTS for call, _, fact in facts
+    )
 
 
 class ClaimChecker:

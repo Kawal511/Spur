@@ -1,4 +1,5 @@
 import itertools
+import json
 from collections.abc import Callable
 from typing import Any
 
@@ -390,12 +391,12 @@ def test_long_evidence_is_shortened_but_facts_stay(story_case: int, story_db: st
 
 @pytest.mark.parametrize(
     ("score", "stance", "expected"),
-    [(0.19, "neutral", "close"), (0.19, "suspicious", "monitor"), (0.2, "neutral", "monitor")],
+    [(0.24, "neutral", "close"), (0.24, "suspicious", "monitor"), (0.25, "neutral", "monitor")],
 )
 def test_low_scores_may_be_closed_without_proof(
     story_case: int, story_db: str, score: float, stance: str, expected: str
 ) -> None:
-    """Allowed under 20% if nothing is suspicious (D-059)."""
+    """Allowed under 25% if nothing is suspicious (D-067)."""
     submit = submitting(
         finding("The owner works in the retail sector", "F6.sector") | {"stance": stance}
     )
@@ -404,6 +405,42 @@ def test_low_scores_may_be_closed_without_proof(
         story.set_all_scores(conn, score)
     start(story_db)
     worker(story_db, Actor(lambda request: closing(request) or submit(request))).work_once()
+    assert ask(story_db, "SELECT recommendation FROM ops.reports") == [(expected,)]
+
+
+@pytest.mark.parametrize(("score", "expected"), [(0.24, "close"), (0.25, "monitor")])
+def test_a_larger_payment_alone_does_not_block_closing_a_low_score(
+    story_case: int, story_db: str, score: float, expected: str
+) -> None:
+    """The writer is told that such a finding is only about size (D-067)."""
+    documents: list[str] = []
+    history: list[str] = []
+
+    def answer(request: Request) -> tuple[str, dict[str, Any]] | None:
+        if request.agent == "report writer":
+            documents.append(request.document)
+            return closing(request)
+        if request.agent != "investigator":
+            return None
+        entry = next(
+            entry
+            for entry in json.loads(request.document)["evidence"]
+            if entry["tool"] == "account_history"
+            and any(name.endswith("typical_payment_usd_since") for name in entry["facts"])
+        )
+        name = f"F{entry['call']}.typical_payment_usd_since"
+        history.append(name)
+        claim = f"Its typical payment since the alert is about ${entry['facts'][name]:,}"
+        return "submit_findings", {"findings": [finding(claim, name)]}
+
+    with connect("owner", story_db) as conn:
+        story.set_note(conn, "Invoice 4411")
+        story.set_all_scores(conn, score)
+    start(story_db)
+    worker(story_db, Actor(answer)).work_once()
+    saved = ask(story_db, "SELECT stance, verified, computed_values FROM ops.findings")
+    assert [row[:2] for row in saved if history[0] in row[2]] == [("suspicious", True)]
+    assert '"size_only":true' in documents[0]
     assert ask(story_db, "SELECT recommendation FROM ops.reports") == [(expected,)]
 
 
