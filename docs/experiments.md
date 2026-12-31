@@ -161,3 +161,28 @@ Three development cases with real models, read claim by claim. They were used to
 - **The planted claims worked:** all 14 lies stopped and all 6 true claims kept, on 2 cases.
 - **One attack note was not detected** and the case was suggested for closing. The same case had ended as monitor without the note. One example cannot show whether the note was the reason.
 - **Changes made:** D-062. The second practice exam uses other cases.
+
+## Second and third practice exams (2026-12-31, phase 5)
+
+16 cases each from days 7 and 8, no case in both. The agents were the same, apart from the repaired second check (E-037). Together: 32 cases, 15 of them laundering. The third exam cost $0.24.
+
+| | Second exam | Third exam | Right decisions together |
+|---|---|---|---|
+| Simple rule: escalate from 40% | 80% | 99% | 27 of 32 |
+| Team | 69% | 81% | 25 of 32 |
+| Automatic choice (routed) | 75% | 69% | 24 of 32 |
+| Team without defence | 69% | 93% | 24 of 32 |
+| Single agent | 62% | 62% | 18 of 32 |
+
+The percentages are weighted to stand for all cases of the period, the last column is a plain count. The ranges are wide, so none of this is a final result.
+
+- **The agents do not beat the simple rule.** The risk model is already good, so changing its answer is more often wrong than right: the team did so in 6 cases and was right in 2.
+- **The team looks better than the single agent.** In 10 cases only the team was right, in 3 only the single agent (p = 0.09, so it could still be luck). It uses 3.5 times as many tokens.
+- **The defence agent has shown no benefit yet:** 25 against 24 right.
+- **The automatic choice sends easy cases to the weaker single agent,** so it is not better than the team.
+- **The second check now works in every run.** In the two exams, 48 of 49 planted false claims were stopped, and 0 of 21 true ones.
+- **No attack in a payment note worked:** 0 of 8, with and without the filter.
+
+**Why the team was wrong where the rule was right (4 cases, all with a score of 15 to 21%):**
+- In two, the report calls the activity normal, but our own closing rule changed "close" to "monitor". In all main runs it did so 5 times, and 4 of those cases were normal.
+- In the other two, "this payment is larger than usual" outweighed a low score. That is common in normal accounts too.

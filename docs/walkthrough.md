@@ -40,7 +40,7 @@ Banks flag suspicious transactions, but many alerts are false alarms and each on
 | Phase 2: risk model, alerts and [report](reports/phase2_risk_model.md) | Built |
 | Phase 3: cases, tools, one agent, verifier, approval, API and login | Built, and tried on a few real cases |
 | Phase 4: agent team, router, ask-the-case, defence against hidden instructions | Built, and tried on three real cases |
-| Phase 5: exam, graders, statistics, planted claims, rating page | Built. Two small practice exams done (8 and 16 cases). The final exam has not been run |
+| Phase 5: exam, graders, statistics, planted claims, rating page | Built. Three small practice exams done (8, 16 and 16 cases). The final exam has not been run |
 | Phase 6: website | Built |
 | Phase 7: final testing and release | Not started |
 
@@ -298,7 +298,7 @@ These answers describe the design. Present them as results only after the parts 
 
 | Question | Recommendation |
 |---|---|
-| Do the agents beat the simple rule "escalate from 40%"? | Unknown until the exam has run. In the second practice exam they did not, but 16 cases are too few to tell |
+| Do the agents beat the simple rule "escalate from 40%"? | Unknown until the exam has run. In the last two practice exams they did not (25 against 27 of 32 right), but 32 cases are too few to tell |
 
 Accepted on 28 December 2026: postponing five features, business profiles, and the split by days.
 
