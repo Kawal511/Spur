@@ -3,7 +3,7 @@ import type { CaseDetail, Run } from "../api/client";
 import { useEvidence, useRun } from "../api/hooks";
 import { Bubble, Turn, Working } from "../components/conversation";
 import { useNames } from "../components/evidence";
-import { Card, caseName, Dots, Failed, Loading, Pairs, Panel, Title } from "../components/ui";
+import { Card, caseName, Dots, Failed, Loading, Pairs, Panel, CaseTitle } from "../components/ui";
 import { atWork, conversation, PACE, rolesOf, timeline } from "../lib/conversation";
 import { count, seconds } from "../lib/format";
 import { useFollow, usePlay } from "../lib/play";
@@ -16,7 +16,7 @@ export function Agents() {
     <>
       <div className="crumbs"><Link to="/">Home</Link> / <Link to={`/cases/${id}`}>Case {id}</Link></div>
       <header className="between" style={{ margin: "4px 0 20px" }}>
-        <div><Title page={`Agents at work on ${caseName(found)}`}>Agents at work on {caseName(found)}</Title>
+        <div><CaseTitle id={id} page={`Agents at work on ${caseName(found)}`}>Agents at work on {caseName(found)}</CaseTitle>
           <p className="dim" style={{ marginTop: 4 }}>Real steps, shown slowly enough to follow. You see what each agent did, not its private thoughts.</p></div>
         {found.report && <div className="row"><Link className="btn side" to={`/cases/${id}`}>Back to the case</Link><Link className="btn main" to={`/cases/${id}/ask`}>Ask the agent</Link></div>}
       </header>

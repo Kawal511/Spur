@@ -122,3 +122,8 @@ export function caseFacts(found: Case): string {
   const last = day(found.last_alert_at);
   return `${count(found.accounts, "account")}, ${count(found.alerts, "flagged payment")}, ${first === last ? first : `${first} to ${last}`}`;
 }
+
+/** The title of a page about one case, with the number that people search for and tell each other. */
+export function CaseTitle({ id, page, children }: { id: number; page: string; children: ReactNode }) {
+  return <div className="named"><Title page={`Case ${id}, ${page}`}>{children}</Title><span className="case-number">Case {id}</span></div>;
+}

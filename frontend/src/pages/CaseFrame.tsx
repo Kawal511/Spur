@@ -1,7 +1,7 @@
 import { Link, Outlet, useLocation, useOutletContext, useParams } from "react-router-dom";
 import { ApiError, type CaseDetail, type Evidence } from "../api/client";
 import { useCase, useEvidence, useLiveSteps } from "../api/hooks";
-import { caseFacts, caseName, Failed, Loading, Risk, statusName, Title } from "../components/ui";
+import { caseFacts, caseName, CaseTitle, Failed, Loading, Risk, statusName } from "../components/ui";
 import { KINDS } from "../lib/format";
 import { NotFound } from "./NotFound";
 
@@ -34,10 +34,10 @@ export function CaseFrame() {
   const here = steps.findIndex((step) => step.to === pathname.replace(/\/$/, ""));
   return (
     <>
-      <div className="crumbs"><Link to="/">Home</Link> / Case {id}</div>
+      <div className="crumbs"><Link to="/">Home</Link> / <Link to="/cases">Cases</Link></div>
       <header className="between" style={{ marginTop: 4 }}>
         <div>
-          <Title page={`${caseName(found)}${here > 0 ? `, ${steps[here]!.name}` : ""}`}>{caseName(found)}</Title>
+          <CaseTitle id={id} page={`${caseName(found)}${here > 0 ? `, ${steps[here]!.name}` : ""}`}>{caseName(found)}</CaseTitle>
           <div className="facts"><Risk percent={found.risk_percent} word={found.risk_word} /><span>{statusName(found)}</span><span>{caseFacts(found)}</span></div>
         </div>
         <div className="row">

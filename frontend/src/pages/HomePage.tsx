@@ -46,7 +46,7 @@ export function HomePage() {
           )}
           <div className="row" role="search">
             <label className="sr" htmlFor="find">Search a name or case number</label>
-            <input id="find" type="search" className="field" placeholder="Search a name or case number" autoComplete="off" value={typed}
+            <input id="find" type="search" className="field" placeholder="Search a name or case number, such as 174" autoComplete="off" value={typed}
               onChange={(event) => choose({ q: event.target.value, pattern: "", risk: "" })} />
             {days.length > 1 && days.length < 6 && (
               <Choice label="Day of the last flagged payment" value={oneDay} choose={(value) => choose({ day: value })}
@@ -121,7 +121,7 @@ export function HomePage() {
         <Panel title="Last investigation">
           {last ? (
             <Pairs rows={[
-              ["Case", <Link to={`/cases/${last.case_id}/agents`}>{last.name ?? `Case ${last.case_id}`}</Link>],
+              ["Case", <Link to={`/cases/${last.case_id}/agents`}>{last.name ? `${last.name}, case ${last.case_id}` : `Case ${last.case_id}`}</Link>],
               ["Time", last.seconds === null ? "Not finished" : seconds(last.seconds)],
               ["Claims that passed the check", `${last.passed} of ${last.claims}`],
               ["Result", last.recommendation ? OUTCOMES[last.recommendation].name : "None yet"],
@@ -135,7 +135,7 @@ export function HomePage() {
 
 function NextCase({ found }: { found: Case }) {
   return (
-    <Card tone="yellow" title={caseName(found)} over="Next case">
+    <Card tone="yellow" title={caseName(found)} over={`Next case, number ${found.case_id}`}>
       <p style={{ fontSize: 16 }}>{found.key_fact}. The AI suggests {found.recommendation ? `to ${found.recommendation}` : "nothing, so read the evidence"}.</p>
       <div className="row" style={{ marginTop: 16, gap: 16 }}><Link className="btn dark" to={`/cases/${found.case_id}`}>Open case</Link><b>{found.risk_percent.toFixed(1)}% risk</b></div>
     </Card>
@@ -144,7 +144,7 @@ function NextCase({ found }: { found: Case }) {
 
 function NewCase({ found }: { found: Case }) {
   return (
-    <Card tone="yellow" title={caseName(found)} over="Highest risk, not investigated yet">
+    <Card tone="yellow" title={caseName(found)} over={`Case ${found.case_id}, highest risk, not investigated yet`}>
       <p style={{ fontSize: 16 }}>{found.key_fact}. {usd(found.flagged_usd ?? 0)} in {count(found.alerts, "flagged payment")}.</p>
       <div className="row" style={{ marginTop: 16, gap: 16 }}><Link className="btn dark" to={`/cases/${found.case_id}`}>Open case</Link><b>{found.risk_percent.toFixed(1)}% risk</b></div>
     </Card>

@@ -5,7 +5,7 @@ import { isOpen, useAsk, useQuestions } from "../api/hooks";
 import { Mark } from "../components/Shell";
 import { Working } from "../components/conversation";
 import { ClaimText, Figure, headline, isTable, PaymentTable, useNames } from "../components/evidence";
-import { Card, caseName, Failed, Loading, Panel, Title } from "../components/ui";
+import { Card, caseName, Failed, Loading, Panel, CaseTitle } from "../components/ui";
 import { at, count, seconds } from "../lib/format";
 import { useFollow, usePlay } from "../lib/play";
 import { useCaseId, useCaseOr } from "./CaseFrame";
@@ -20,7 +20,7 @@ export function Ask() {
     <>
       <div className="crumbs"><Link to="/">Home</Link> / <Link to={`/cases/${id}`}>Case {id}</Link></div>
       <header className="between" style={{ margin: "4px 0 20px" }}>
-        <div><Title page={`Ask about ${caseName(found)}`}>Ask about {caseName(found)}</Title><p className="dim" style={{ marginTop: 4 }}>You see each step, and the evidence decides how the answer is drawn</p></div>
+        <div><CaseTitle id={id} page={`Ask about ${caseName(found)}`}>Ask about {caseName(found)}</CaseTitle><p className="dim" style={{ marginTop: 4 }}>You see each step, and the evidence decides how the answer is drawn</p></div>
         <Link className="btn side" to={`/cases/${id}`}>Back to the case</Link>
       </header>
       {found.report ? <Chat found={found} /> : <Card tone="blue" calm title="Investigate this case first"><p>The agent answers only from evidence that was collected and checked. <Link to={`/cases/${id}`}>Go to the case</Link></p></Card>}

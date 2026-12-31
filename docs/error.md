@@ -346,3 +346,11 @@ Solved, 2026-12-31, phase 5, found in the second practice exam
 **Fix:** A long explanation is shortened. A form that really is wrong is explained to the model once, as a new question, so the cache cannot repeat it. The instructions did not change.
 **Checked:** On 14 new practice cases the check worked every time. It stopped 97 of 98 false claims and none of 42 true ones. The one it missed had the direction of a payment wrong.
 **Learn:** Being strict about a detail can throw away the part that matters. And a cache also remembers failures.
+
+## E-038: People could search a case number that they could not find
+Solved, 2026-12-31, phase 6, found by the owner
+
+**Symptom:** The home page offers a search by case number, but the case page seemed to have no number.
+**Cause:** The number was only in the small grey line above the title, which people skip.
+**Fix:** The number stands beside the title on every page about a case, in the browser tab, on the "Next case" card and beside the latest investigation.
+**Learn:** If people may search for something, show it where they look, not only where it fits.

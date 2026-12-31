@@ -132,3 +132,10 @@ it("goes to the agents after Investigate, and keeps the keyboard position", asyn
   expect(document.activeElement).toBe(heading);
   expect(sent.map((one) => one.path)).toEqual(["/cases/7/investigate"]);
 });
+
+it.each(["/cases/7", "/cases/7/evidence/held", "/cases/7/decide", "/cases/7/history", "/cases/7/agents", "/cases/7/ask"])("%s shows the case number beside the title", async (path) => {
+  open(path);
+  const heading = await screen.findByRole("heading", { level: 1 });
+  expect(within(heading.parentElement!).getByText("Case 7")).toBeTruthy();
+  expect(document.title).toMatch(/^Case 7, /);
+});
