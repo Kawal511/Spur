@@ -2,7 +2,7 @@
 
 **Spur is a multi-agent platform that investigates suspected money laundering.** A risk model raises alerts, a team of AI agents collects evidence and argues both sides, code checks every claim, and a person makes the decision.
 
-[The problem](#the-problem) · [App flow](#app-flow) · [Generative interface](#generative-interface) · [Architecture](#architecture) · [Agents](#the-agents) · [Results](#results) · [Research](#compared-with-research) · [Run it](#run-it) · [Use your own data](own_data/README.md) · [Security](docs/security.md)
+[The problem](#the-problem) · [App flow](#app-flow) · [Pages](#the-pages) · [Generative interface](#generative-interface) · [Architecture](#architecture) · [Agents](#the-agents) · [Results](#results) · [Research](#compared-with-research) · [Run it](#run-it) · [Use your own data](own_data/README.md) · [Security](docs/security.md)
 
 | 59% right | 62% found | 81.6 F1 | 48 of 49 |
 |---|---|---|---|
@@ -30,18 +30,35 @@ Banks must look for money laundering, but laundering is rare and hides among nor
 
 ![From five million payments to one decision, in six steps](docs/images/flow.svg)
 
-An analyst signs in and sees the cases that need a decision, sorted by what the money did. The case page opens with a trace of the money and the AI's draft. Each stop on the line at the top is one piece of evidence, and the last stop is the decision.
+---
 
-| Home: which case first? | Case: what happened? |
+## The pages
+
+An analyst goes from all cases to one decision, page by page:
+
+| 1. Sign in | 2. Home: what needs me today? |
 |---|---|
-| ![Home page with cases grouped by pattern and risk](docs/images/screen-home.png) | ![Case page with the money trace, the draft and the evidence](docs/images/screen-case.png) |
-| **Evidence: what proves it?** | **Agents: how did they work?** |
+| ![Yellow sign-in page with the Spur logo](docs/images/screen-signin.png) | ![Home page with the next case and cases grouped by pattern and risk](docs/images/screen-home.png) |
+| **3. Cases: choose one** | **4. Case: what happened?** |
+| ![List of all cases, each with a small drawing of what the money did](docs/images/screen-cases.png) | ![Case page with the money trace, the draft and the evidence](docs/images/screen-case.png) |
+| **5. Evidence: what proves it?** | **6. Agents: how did they work?** |
 | ![Evidence page: eight accounts paid one, drawn as a fan](docs/images/screen-evidence.png) | ![Agents page: the conversation of the team, with a drawing inside](docs/images/screen-agents.png) |
+| **7. Ask: what else do I want to know?** | **8. Decide: escalate, monitor or close** |
+| ![Question page: the answer comes with a bar that shows how long the money stayed](docs/images/screen-ask.png) | ![Decision page with three choices, a reason and the report](docs/images/screen-decide.png) |
 
-1. **Investigate.** The analyst starts a run. Each step appears live, and a run continues where it stopped after a restart.
-2. **Check.** Every piece of evidence shows its payments, why it matters, what could innocently explain it, and how it was checked.
-3. **Ask.** Questions such as "Where did the money go?" are answered only from the evidence of the case. If the evidence does not contain the answer, Spur says so.
-4. **Decide.** Escalate, monitor or close, with a reason. The decision and its reason stay in the history.
+| Page | What you do there |
+|---|---|
+| **Home** | See the next case, search a name or case number, and pick a pattern such as "Came back" |
+| **Cases** | Filter all cases by pattern and risk, and sort them. Each card draws what the money did, so you can compare cases before you open one |
+| **Case** | Follow the money, read the AI's draft, and see the accounts and payments. Start an investigation if there is none yet |
+| **Evidence** | Go through one piece of evidence per page: the drawing, why it matters, what could innocently explain it, and how it was checked |
+| **Agents** | Open any investigation and read the conversation of the agents, live or afterwards. A run continues where it stopped after a restart |
+| **Ask** | Ask about the case. Answers use only its evidence, and Spur says so if the evidence does not contain the answer |
+| **Decide** | Choose, give a reason, and edit the report. The AI's draft is only a suggestion |
+| **History** | See who did what and when in a case. Entries are only added, never changed |
+| **Results** | Compare the risk models, and see how often people followed the AI's draft |
+| **Account** | Change your password |
+| **People** | For administrators: add people, give them a role, or stop their sign-in. Administrators cannot see cases |
 
 ---
 
