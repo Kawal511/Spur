@@ -31,6 +31,7 @@ const SIDES: Record<Finding["stance"], string> = {
   suspicious: "Points to laundering", innocent: "Points to an innocent reason", neutral: "For neither side",
 };
 export const sideOf = (part: Evidence): string => {
+  if (!part.claims.length) return "Not judged by the agents";
   const stances = new Set(part.claims.map((claim) => claim.stance));
   if (stances.has("suspicious")) return stances.has("innocent") ? "Points to both sides" : SIDES.suspicious;
   return stances.has("innocent") ? SIDES.innocent : SIDES.neutral;

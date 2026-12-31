@@ -217,6 +217,16 @@ function sides(payments: Payment[], side: "from" | "to"): Side[] {
   return [...found.values()].sort((a, b) => b.money - a.money);
 }
 
+/** The largest of three or more parts, if it holds at least half of the money. The number of lines alone would hide that. */
+export function mostOf(parts: { name: string; money: number }[]): { name: string; share: string } | null {
+  const sum = parts.reduce((total, part) => total + part.money, 0), top = [...parts].sort((a, b) => b.money - a.money)[0];
+  if (parts.length < 3 || !top || top.money < sum / 2) return null;
+  const percent = (100 * top.money) / sum;
+  return { name: top.name, share: percent >= 99.95 ? "More than 99.9%" : `${percent.toFixed(1)}%` };
+}
+
+const Wider = () => <p className="small" style={{ marginTop: 8 }}>Thicker means more money. The thinnest lines are drawn wider than their true size so that you can see them.</p>;
+
 /** Bands from many to one, or from one to many. A wider band is more money. */
 export function Fan({ payments, into }: { payments: Payment[]; into: boolean }) {
   const hubs = sides(payments, into ? "to" : "from");
@@ -224,13 +234,15 @@ export function Fan({ payments, into }: { payments: Payment[]; into: boolean }) 
   if (!busiest) return null;
   const all = sides(busiest.own, into ? "from" : "to"), ends = all.slice(0, 10);
   const sum = ends.reduce((total, end) => total + end.money, 0) || 1;
-  const wide = (money: number) => Math.max(1.5, (90 * money) / sum), room = (money: number) => Math.max(32, wide(money) + 10);
+  const least = 1.5, scale = 90 / sum, most = mostOf(all);
+  const wide = (money: number) => Math.max(least, money * scale), room = (money: number) => Math.max(32, wide(money) + 10);
   const high = Math.max(100, ends.reduce((total, end) => total + room(end.money), 0));
   let next = (high - ends.reduce((total, end) => total + room(end.money), 0)) / 2;
   const joined = ends.reduce((total, end) => total + wide(end.money), 0);
   let mid = high / 2 - joined / 2;
   return (
     <div className="wide">
+      {most && <p style={{ marginBottom: 10 }}><b>{most.share}</b> of the money {into ? "came from" : "went to"} <b>{most.name}</b>.</p>}
       <svg role="img" aria-label={`${busiest.hub.name} ${into ? "received money from" : "sent money to"} ${all.length} accounts, ${usd(busiest.hub.money)} in total.`} viewBox={`0 0 820 ${high + 8}`} width="100%">
         {ends.map((end) => {
           const w = wide(end.money), y = next + room(end.money) / 2, hub = mid + w / 2;
@@ -247,6 +259,7 @@ export function Fan({ payments, into }: { payments: Payment[]; into: boolean }) 
         <text x={into ? 592 : 228} y={high / 2 - 2} fontSize="14" fontWeight="600" fill={INK} textAnchor={into ? "start" : "end"}>{cut(busiest.hub.name, 26)}</text>
         <text x={into ? 592 : 228} y={high / 2 + 17} fontSize="14" fill={INK} textAnchor={into ? "start" : "end"}>{usd(busiest.hub.money)} {into ? "in" : "out"}</text>
       </svg>
+      {ends.some((end) => end.money * scale < least) && <Wider />}
       {all.length > ends.length && <p className="small">Shows the 10 largest of {all.length} accounts.</p>}
     </div>
   );
@@ -260,11 +273,12 @@ export function Split({ payments }: { payments: Payment[] }) {
   const source = firsts[0], sink = lasts[0];
   if (!source || !sink || !middles.length) return <Amounts payments={payments} />;
   const sumIn = middles.reduce((sum, one) => sum + one.money, 0), sumOut = middles.reduce((sum, one) => sum + one.out, 0);
-  const scale = 60 / Math.max(sumIn, sumOut), px = (money: number) => Math.max(1.6, money * scale);
+  const least = 1.6, scale = 60 / Math.max(sumIn, sumOut), px = (money: number) => Math.max(least, money * scale), most = mostOf(middles);
   const high = Math.max(130, middles.length * 42);
   let a = high / 2 - (sumIn * scale) / 2, b = high / 2 - (sumOut * scale) / 2;
   return (
     <div className="wide">
+      {most && <p style={{ marginBottom: 10 }}><b>{most.share}</b> of the money went through <b>{most.name}</b>.</p>}
       <svg role="img" aria-label={`${source.from_owner} sent ${usd(sumIn)} to ${middles.length} accounts, and they sent ${usd(sumOut)} to ${sink.to_owner}.`} viewBox={`0 0 820 ${high + 40}`} width="100%">
         <text x="0" y="14" fontSize="14" fontWeight="600" fill={INK}>{cut(source.from_owner, 28)} sent {usd(sumIn)}</text>
         <text x="820" y="14" fontSize="14" fontWeight="600" fill={INK} textAnchor="end">{cut(sink.to_owner, 28)} received {usd(sumOut)}</text>
@@ -281,6 +295,7 @@ export function Split({ payments }: { payments: Payment[] }) {
           })}
         </g>
       </svg>
+      {middles.some((one) => Math.min(one.money, one.out) * scale < least) && <Wider />}
     </div>
   );
 }

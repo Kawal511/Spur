@@ -354,3 +354,19 @@ Solved, 2026-12-31, phase 6, found by the owner
 **Cause:** The number was only in the small grey line above the title, which people skip.
 **Fix:** The number stands beside the title on every page about a case, in the browser tab, on the "Next case" card and beside the latest investigation.
 **Learn:** If people may search for something, show it where they look, not only where it fits.
+
+## E-039: Thin lines in a chart were wider than the truth
+Solved, 2026-12-31, phase 6, found by the owner
+
+**Symptom:** In case 13 one account sent 99.6% of the money. The other seven lines were too thick beside it, one of them about 16 times, and the page did not say so. The title "Eight accounts paid" also hid that nearly all of the money came from one.
+**Cause:** The drawing has a smallest line width, because true lines would be invisible. That was in the code, but not on the page.
+**Fix:** The two charts with such lines now say when lines are drawn wider. If one of three or more accounts holds at least half of the money, a sentence above the chart names it and its share.
+**Learn:** A chart may bend a size to stay readable, but it must say so.
+
+## E-040: A large box that did not help anyone
+Solved, 2026-12-31, phase 6, found by the owner
+
+**Symptom:** Evidence that only our rules had found showed a blue box, "No agent wrote about this shape". The owner asked why it was there. The line under the title also said "for neither side", as if somebody had weighed it.
+**Cause:** We filled the place where the claims of the agents normally stand, instead of leaving it out.
+**Fix:** The box is gone. The line under the title says "not judged by the agents", and the panel "How it was checked" says that there are no claims.
+**Learn:** If a part has nothing to say, leave it out. Put the one useful fact where people already look.

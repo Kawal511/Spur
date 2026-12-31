@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { relay } from "../components/drawings";
+import { mostOf, relay } from "../components/drawings";
 import { headline, sideOf } from "../components/evidence";
 import { atWork, conversation, timeline } from "../lib/conversation";
 import { hoursBetween, usd } from "../lib/format";
@@ -46,7 +46,8 @@ describe("evidence", () => {
   it("says when the claims disagree", () => {
     const part = (stances: ("suspicious" | "innocent" | "neutral")[]) => sideOf({ ...EVIDENCE[0]!, claims: stances.map((stance, i) => claim(i, "x", { stance })) });
     expect(part(["suspicious", "innocent"])).toBe("Points to both sides");
-    expect(part([])).toBe("For neither side");
+    expect(part([])).toBe("Not judged by the agents");
+    expect(part(["neutral"])).toBe("For neither side");
   });
 });
 
@@ -54,4 +55,10 @@ it("reads payment times without a time zone", () => {
   expect(hoursBetween("2022-03-27T00:30:00", "2022-03-27T03:30:00")).toBe(3);
   expect(usd(0.4)).toBe("under $1");
   expect(usd(20780959)).toBe("$20,780,959");
+});
+
+it("never rounds a share up to all of the money", () => {
+  const parts = [{ name: "A", money: 1_000_000 }, { name: "B", money: 1 }, { name: "C", money: 1 }];
+  expect(mostOf(parts)).toEqual({ name: "A", share: "More than 99.9%" });
+  expect(mostOf(parts.slice(0, 2))).toBeNull();
 });

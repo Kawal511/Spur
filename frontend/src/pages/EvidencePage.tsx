@@ -19,13 +19,13 @@ export function EvidencePage() {
         <Panel title={headline(view)} sub={`Evidence ${at + 1} of ${evidence.length}, ${sideOf(part).toLowerCase()}`} flush={isTable(view)}>
           {figure}{isTable(view) ? <div style={{ padding: "0 20px 18px" }}>{why}</div> : why}
         </Panel>
-        {claims.length > 0 ? (
+        {claims.length > 0 && (
           <Panel title="What the agents say about it" sub="Each claim was compared with the records">
             <ul className="claims plain">
               {claims.map((claim) => <li key={claim.number}><span><ClaimText text={claim.claim} names={names} /></span><span className="small">{agentName(claim.agent)}, {stanceName(claim.stance).toLowerCase()}</span></li>)}
             </ul>
           </Panel>
-        ) : <Card tone="blue" calm title="No agent wrote about this shape"><p>Our pattern rules found it. A shape alone proves nothing, so look at the payments yourself.</p></Card>}
+        )}
         {view.payments.length > 0 && <Panel title="The payments behind it" flush><PaymentTable name="The payments behind this evidence" payments={view.payments} /></Panel>}
       </div>
       <div className="stack">
@@ -34,7 +34,7 @@ export function EvidencePage() {
         <Panel title="How it was checked">
           <dl className="pairs">
             <div><dt>Found by</dt><dd>{part.found_by.map(agentName).join(", ")}</dd></div>
-            <div><dt>Claims that passed the check</dt><dd>{claims.length}</dd></div>
+            <div><dt>{claims.length ? "Claims that passed the check" : "Claims by the agents"}</dt><dd>{claims.length || "None"}</dd></div>
             <div><dt>Rests on</dt><dd>{view.payments.length ? count(view.payments.length, "payment") : count(view.accounts.length || view.facts.length, "record")}</dd></div>
           </dl>
         </Panel>

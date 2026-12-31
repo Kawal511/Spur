@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { CASE, expectAccessible, open, RUN } from "./helpers";
+import { CASE, EVIDENCE, expectAccessible, open, payment, RUN } from "./helpers";
 
 const signedOut = Response.json({ detail: "Please sign in." }, { status: 401 });
 
@@ -138,4 +138,37 @@ it.each(["/cases/7", "/cases/7/evidence/held", "/cases/7/decide", "/cases/7/hist
   const heading = await screen.findByRole("heading", { level: 1 });
   expect(within(heading.parentElement!).getByText("Case 7")).toBeTruthy();
   expect(document.title).toMatch(/^Case 7, /);
+});
+
+describe("a chart with lines of very different size", () => {
+  const show = (kind: "collected" | "split", payments: ReturnType<typeof payment>[]) =>
+    open(`/cases/7/evidence/${kind}`, { "/cases/7/evidence": [{ ...EVIDENCE[0]!, view: { ...EVIDENCE[0]!.view, kind, payments } }] });
+  const paid = (id: number, from: number, to: number, money: number) => payment(id, from, to, `2022-09-07T1${id}:00:00`, money);
+  const text = () => document.querySelector("main")!.textContent;
+
+  it("names the account behind most of the money and explains the thin lines", async () => {
+    show("collected", [paid(1, 1, 9, 20_691_450), paid(2, 2, 9, 21_860), paid(3, 3, 9, 67_649)]);
+    await screen.findByText(/drawn wider than their true size/);
+    expect(text()).toContain("99.6% of the money came from Owner 1.");
+    await expectAccessible();
+  });
+
+  it("does the same for money that is split and joined", async () => {
+    show("split", [paid(1, 1, 2, 90_000), paid(2, 1, 3, 90), paid(3, 1, 4, 90), paid(4, 2, 9, 90_000), paid(5, 3, 9, 90), paid(6, 4, 9, 90)]);
+    await screen.findByText(/drawn wider than their true size/);
+    expect(text()).toContain("99.8% of the money went through Owner 2.");
+  });
+
+  it("says nothing if the amounts are alike", async () => {
+    show("collected", [paid(1, 1, 9, 100), paid(2, 2, 9, 110), paid(3, 3, 9, 120)]);
+    await screen.findByText(/because this is about/);
+    expect(text()).not.toMatch(/of the money came from|drawn wider/);
+  });
+});
+
+it("says that no agent judged a shape without filling the page with a box", async () => {
+  open("/cases/7/evidence/held", { "/cases/7/evidence": [{ ...EVIDENCE[0]!, claims: [], found_by: ["pattern rules"] }] });
+  await screen.findByText(/not judged by the agents/);
+  expect(screen.getByText("Claims by the agents").nextSibling?.textContent).toBe("None");
+  expect(screen.queryByText("What the agents say about it")).toBeNull();
 });
