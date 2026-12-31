@@ -44,6 +44,13 @@ The tests also assume that the attacker fully controls the model's answers.
 
 **Known limit:** if an attack gets past the filter and takes over the model, it can still steer the draft of a medium-risk case with one true but unimportant fact. The analyst has to notice that. A test records this limit, so that it is not forgotten.
 
+## Not built yet
+
+- Signing out after some time without use, and a second factor.
+- A record of who opened a case. The history covers investigations, questions and decisions.
+- A limit on how many investigations one person can start, and a spending limit for Groq and Gemini.
+- Attacks through customer names were tested with the built-in fake model only, not with real AI models.
+
 ## Before other people can reach it
 
 - Put it behind a proxy with HTTPS that also limits requests per address. Spur itself limits guesses per name, not per address. Anyone who knows a username can therefore also pause its sign-in for 15 minutes.

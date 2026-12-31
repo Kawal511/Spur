@@ -85,6 +85,7 @@ After a change in `.env`, run `docker compose up -d`.
 | Website while you change it, with [Node.js](https://nodejs.org/) 22 | In `frontend`: `npm ci`, then `npm run dev` |
 | Website tests | In `frontend`: `npm run check`, then `npm test` |
 | After a change to the API | `uv run python -m spur.api.schema`, then `npm --prefix frontend run types` |
+| Pictures of the README | `uv run --with brotli --with uharfbuzz python docs/images/draw.py`, after `npm ci` in `frontend` |
 | Help page of the API at `/api/docs` | Set `SPUR_API_DOCS=true` in `.env`, then `docker compose up -d` |
 
 ## Evaluate the agents

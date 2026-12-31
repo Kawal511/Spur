@@ -61,6 +61,7 @@ select = ["E", "F", "I", "UP", "B", "S"]
 ignore = ["S101"]
 
 [tool.ruff.lint.per-file-ignores]
+"docs/images/draw.py" = ["E501"]
 "ml/features.py" = ["S608"]
 "own_data/*.py" = ["S608"]
 "ml/report.py" = ["E402", "E501"]
