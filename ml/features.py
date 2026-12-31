@@ -4,6 +4,7 @@ Time is kept in whole minutes, the precision of the source. Every history window
 before the transaction, so payments in the same minute are never used: their order is unknown.
 """
 
+import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,6 +24,12 @@ class Feature:
     sql: str
     reason: str
     payment_type: bool = False
+
+
+def rates_beside(transactions: Path) -> dict[str, float]:
+    """Own data brings its rates in currencies.json, in the same folder as the payments."""
+    own = transactions.with_name("currencies.json")
+    return json.loads(own.read_text(encoding="utf-8")) if own.exists() else UNITS_PER_USD
 
 
 def account_features(side: str, person: str) -> list[Feature]:
@@ -207,6 +214,7 @@ def build(transactions: Path, accounts: Path, output: Path, work_dir: Path | Non
     """
     output.parent.mkdir(parents=True, exist_ok=True)
     columns = ", ".join(f"({f.sql})::FLOAT AS {f.name}" for f in FEATURES)
+    rates = rates_beside(transactions)
     with duckdb.connect() as duck:
         duck.execute("SET memory_limit = '7GB'")
         if work_dir:
@@ -215,8 +223,7 @@ def build(transactions: Path, accounts: Path, output: Path, work_dir: Path | Non
         account_file = accounts.as_posix()
         duck.execute(
             BASE,
-            [list(UNITS_PER_USD), list(UNITS_PER_USD.values()), transactions.as_posix()]
-            + [account_file] * 2,
+            [list(rates), list(rates.values()), transactions.as_posix()] + [account_file] * 2,
         )
         for statement in (PAIRS, HISTORY, NEIGHBOURS):
             duck.execute(statement)

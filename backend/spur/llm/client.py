@@ -111,7 +111,7 @@ class ModelClient:
         return min(LARGEST_REQUEST, *(p.tokens_per_minute - 2000 for p in self.providers))
 
     def order(self, agent: str) -> list[Provider]:
-        """Checkers use the last provider first: a model often misses its own mistakes (D-053)."""
+        """Checkers use the last provider first: a model often misses its own mistakes."""
         order = self.providers[::-1] if agent in CHECKERS else self.providers
         return order if self.fallback else order[:1]
 

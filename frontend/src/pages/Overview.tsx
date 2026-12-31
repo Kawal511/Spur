@@ -52,7 +52,9 @@ export function Overview() {
         <Panel title="Why the model flagged it" sub={`Reasons, counted over ${count(found.alert_list.length, "flagged payment")}`}>
           <Pairs rows={[...reasons].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([reason, times]) => [reason, `${times} of ${found.alert_list.length}`])} />
         </Panel>
-        <Panel title="Good to know"><Pairs rows={[["The data ends", at(found.visible_until)], ["Customer details", "Synthetic"]]} /></Panel>
+        <Panel title="Good to know"><Pairs rows={[["The data ends", at(found.visible_until)],
+          ...(found.synthetic ? [["Customer details", "Synthetic"] as [string, string]] : []),
+          ...(found.score_is_chance ? [] : [["Risk score", "Counts warning signs, not a chance of laundering"] as [string, string]])]} /></Panel>
       </div>
     </div>
   );

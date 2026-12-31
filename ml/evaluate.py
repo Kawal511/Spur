@@ -1,10 +1,9 @@
 """The fresh test on HI-Medium, a repeat on HI-Small days 9 and 10, and the alerts the app uses.
 
 Every choice was made on HI-Small days 1 to 8. HI-Medium was never used for training or choosing, so
-its result is the one to quote. HI-Small days 9 and 10 had been seen with an earlier model (D-033).
+its result is the one to quote. HI-Small days 9 and 10 had been seen with an earlier model.
 """
 
-import hashlib
 import json
 import pickle
 import time
@@ -15,16 +14,21 @@ import duckdb
 import lightgbm as lgb
 import numpy as np
 import xgboost as xgb
-from psycopg.types.json import Jsonb
 from sklearn.metrics import precision_recall_curve
 
 from ml import data, metrics, models
 from ml.catalog import NAMES, NAMES_WITHOUT_PAYMENT_TYPE
-from ml.catalog import explain as describe
-from ml.train import FOLDER, Scores, add_blends, gnn_scores, probability, scheme_groups
-from spur.db.connection import connect
+from ml.scoring import (
+    Reasons,
+    calibration_table,
+    probability,
+    scheme_groups,
+    store_model,
+    strongest_reasons,
+)
+from ml.train import FOLDER, Scores, add_blends, gnn_scores
 
-RESULTS = Path("docs/reports/phase2_results.json")
+RESULTS = Path("docs/reports/risk_model_results.json")
 FRESH = Path("data/medium")
 EARLIER = FOLDER / "v1" / "fresh_scores.npz"
 
@@ -91,76 +95,25 @@ def recall_by_scheme(
     }
 
 
-def calibration_table(y: np.ndarray, chance: np.ndarray) -> list[dict[str, float]]:
-    """Compare predicted with real shares, in bands wide enough to hold several alerts."""
-    edges = [0, 0.001, 0.01, 0.05, 0.2, 0.4, 0.6, 0.8, 1.0001]
-    rows = []
-    for low, high in zip(edges, edges[1:], strict=False):
-        band = (chance >= low) & (chance < high)
-        if band.any():
-            rows.append({
-                "from": low, "to": min(high, 1.0), "payments": int(band.sum()),
-                "predicted": float(chance[band].mean()), "real": float(y[band].mean()),
-            })  # fmt: skip
-    return rows
-
-
-def explain(x: np.ndarray, network_agrees: np.ndarray | None) -> tuple[list[list[dict]], dict]:
-    """Give each alert its three strongest reasons, and rank features across all alerts."""
-    trees = xgb.Booster(model_file=FOLDER / "xgboost.json")
-    parts = trees.predict(xgb.DMatrix(x, feature_names=NAMES), pred_contribs=True)[:, :-1]
-    reasons = []
-    for row, (values, effects) in enumerate(zip(x, parts, strict=True)):
-        chosen: list[dict] = []
-        for i in np.argsort(-effects):
-            if effects[i] <= 0 or len(chosen) == 3:
-                break
-            value = float(values[i])
-            text = None if np.isnan(value) else describe(NAMES[i], value)
-            if text:
-                chosen.append({"feature": NAMES[i], "value": value, "text": text})
-        if network_agrees is not None and network_agrees[row]:
-            text = "The network model also ranks this payment as high risk"
-            chosen.append({"feature": "network_model", "value": 1.0, "text": text})
-        reasons.append(chosen)
-    strength = dict(zip(NAMES, np.abs(parts).mean(0).round(4).tolist(), strict=True))
-    return reasons, dict(sorted(strength.items(), key=lambda item: -item[1]))
+def explain(x: np.ndarray, network_agrees: np.ndarray | None) -> tuple[Reasons, dict]:
+    """Add what the network model thinks to the strongest reasons of the trees."""
+    reasons, strength = strongest_reasons(xgb.Booster(model_file=FOLDER / "xgboost.json"), x)
+    if network_agrees is not None:
+        text = "The network model also ranks this payment as high risk"
+        for row in np.flatnonzero(network_agrees):
+            reasons[row].append({"feature": "network_model", "value": 1.0, "text": text})
+    return reasons, strength
 
 
 def save(
-    choice: dict, results: dict, ids: np.ndarray, chance: np.ndarray, reasons: list[list[dict]]
+    choice: dict, results: dict, ids: np.ndarray, chance: np.ndarray, reasons: Reasons
 ) -> tuple[str, bool]:
-    """Store the model and its alerts together. The version name comes from the content."""
-    with connect("pipeline") as conn:
-        source = conn.execute(
-            "SELECT string_agg(sha256, '' ORDER BY file_name) FROM core.data_loads"
-        ).fetchone()[0]
-        digest = hashlib.sha256(source.encode())
-        for name in ("xgboost.json", "lightgbm.txt", "gnn.pt", "choice.json"):
-            digest.update((FOLDER / name).read_bytes())
-        version = f"risk-{digest.hexdigest()[:12]}"
-        if conn.execute(
-            "SELECT 1 FROM ops.model_versions WHERE model_version = %s", (version,)
-        ).fetchone():
-            return version, False
-        settings = {"features": NAMES, "xgboost": models.XGB_PARAMS} | choice
-        conn.execute(
-            """INSERT INTO ops.model_versions
-               (model_version, kind, data_sha256, alert_threshold, settings, metrics)
-               VALUES (%s, %s, %s, %s, %s, %s)""",
-            (version, choice["chosen"], hashlib.sha256(source.encode()).hexdigest(),
-             choice["threshold"], Jsonb(settings), Jsonb(results)),
-        )  # fmt: skip
-        with conn.cursor() as cursor:
-            cursor.executemany(
-                """INSERT INTO ops.alerts (model_version, transaction_id, score, reasons)
-                   VALUES (%s, %s, %s, %s)""",
-                [
-                    (version, int(number), float(score), Jsonb(why))
-                    for number, score, why in zip(ids, chance, reasons, strict=True)
-                ],
-            )
-    return version, True
+    settings = {"features": NAMES, "xgboost": models.XGB_PARAMS} | choice
+    names = ("xgboost.json", "lightgbm.txt", "gnn.pt", "choice.json")
+    return store_model(
+        choice["chosen"], choice["threshold"], settings, results,
+        [FOLDER / name for name in names], ids, chance, reasons,
+    )  # fmt: skip
 
 
 def measure(

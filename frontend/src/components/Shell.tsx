@@ -9,6 +9,7 @@ const ICONS = {
   agents: <><circle cx="5" cy="12" r="2.4" /><circle cx="19" cy="5" r="2.4" /><circle cx="19" cy="19" r="2.4" /><path d="M7.4 12H11c3 0 2-7 5.6-7M11 12c3 0 2 7 5.6 7" /></>,
   results: <path d="M5 20v-6M12 20V5M19 20v-9" />,
   people: <path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.4c2.1.8 3.5 2.900 3.500 5.600" />,
+  account: <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4.5 20.5c0-3.9 3.3-6.5 7.5-6.5s7.5 2.6 7.5 6.5" />,
   leave: <path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9" />,
 } satisfies Record<string, ReactNode>;
 
@@ -58,6 +59,7 @@ export function Shell({ me }: { me: Me }) {
             );
           })}
         </div>
+        <Link to="/account" className="tab" aria-current={pathname === "/account" ? "page" : undefined}><Icon name="account" />Account</Link>
         <button type="button" className="tab" title={`Signed in as ${me.username}`} onClick={() => signOut.mutate()}>
           <Icon name="leave" /><span className="nowrap">Sign out</span><span className="sr">, signed in as {me.username}</span>
         </button>

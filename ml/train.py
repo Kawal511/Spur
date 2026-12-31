@@ -8,15 +8,14 @@ import json
 import pickle
 from pathlib import Path
 
-import duckdb
 import lightgbm as lgb
 import numpy as np
 import torch
 import xgboost as xgb
-from sklearn.linear_model import LogisticRegression
 
 from ml import data, gnn, metrics, models
 from ml.catalog import NAMES, NAMES_WITHOUT_PAYMENT_TYPE
+from ml.scoring import blend, fit_blend, fit_calibration, probability, scheme_groups
 
 FOLDER = Path("data/models")
 ALERTS_PER_DAY = 500
@@ -26,20 +25,6 @@ BLENDS = {
     "all_three": ("xgboost", "lightgbm", "gnn"),
 }
 Scores = dict[str, np.ndarray]
-
-
-def scheme_groups(ids: np.ndarray, root: Path = data.ROOT) -> np.ndarray:
-    """Give payments of one scheme the same group, and every other payment its own."""
-    with duckdb.connect() as duck:
-        rows = duck.execute(
-            "SELECT transaction_id, scheme_id FROM read_parquet(?)",
-            [(root / "restricted" / "scheme_transactions.parquet").as_posix()],
-        ).fetchall()
-    scheme = dict(rows)
-    groups = ids.astype(np.int64).copy()
-    for position in np.flatnonzero(np.isin(ids, list(scheme))):
-        groups[position] = -scheme[int(ids[position])]
-    return groups
 
 
 def gnn_scores(period: tuple[int, int], root: Path = data.ROOT) -> np.ndarray:
@@ -59,22 +44,9 @@ def gnn_scores(period: tuple[int, int], root: Path = data.ROOT) -> np.ndarray:
     return total / len(states)
 
 
-def blend(parts: list[np.ndarray], weights: list[float]) -> np.ndarray:
-    return sum((w * p for w, p in zip(weights, parts, strict=False)), np.zeros(len(parts[0])))
-
-
 def add_blends(scores: Scores, weights: dict[str, list[float]]) -> None:
     for name, parts in BLENDS.items():
         scores[name] = blend([scores[part] for part in parts], weights[name])
-
-
-def fit_blend(parts: list[np.ndarray], y: np.ndarray) -> list[float]:
-    model = LogisticRegression(alpha=1e-3, tol=1e-10).fit(np.stack(parts, 1), y)
-    return [float(v) for v in model.coef_[0]]
-
-
-def probability(margin: np.ndarray, calibration: list[float]) -> np.ndarray:
-    return 1 / (1 + np.exp(-(calibration[0] * margin + calibration[1])))
 
 
 def share(y: np.ndarray, rows: np.ndarray) -> float:
@@ -125,7 +97,7 @@ def choose(table: data.Table) -> None:
         for name, parts in BLENDS.items()
     }
     add_blends(scores, weights)
-    y_8, groups = y_late[on_8], scheme_groups(ids_late[on_8])
+    y_8, groups = y_late[on_8], scheme_groups(ids_late[on_8], data.ROOT)
 
     def gain(new: str, old: str) -> dict:
         return metrics.improvement(y_8, scores[new][on_8], scores[old][on_8], groups)
@@ -136,8 +108,7 @@ def choose(table: data.Table) -> None:
     if chosen == "hybrid" and gains["all_three_over_hybrid"]["interval"][0] > 0:
         chosen = "all_three"
     margin = scores[chosen][on_8]
-    platt = LogisticRegression(alpha=1e-6, tol=1e-10).fit(margin[:, None], y_8)
-    calibration = [float(platt.coef_[0][0]), float(platt.intercept_[0])]
+    calibration = fit_calibration(margin, y_8)
     choice = {
         "chosen": chosen,
         "weights": weights,

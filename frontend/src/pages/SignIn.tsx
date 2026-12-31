@@ -43,7 +43,7 @@ export function SignIn() {
         </div>
         {signIn.isError && <p id="problem" role="alert" className="wrong">{signIn.error.message}</p>}
         <button type="submit" className="btn dark" disabled={signIn.isPending}>{signIn.isPending ? "Signing in" : "Sign in"}</button>
-        <p className="dim">Forgot your password? Ask your administrator. Customers and payments here are synthetic.</p>
+        <p className="dim">Forgot your password? Ask your administrator.</p>
       </form>
     </main>
   );

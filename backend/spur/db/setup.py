@@ -44,6 +44,13 @@ def ensure_roles(db_name: str) -> None:
         )
 
 
+def ensure_database(db_name: str) -> None:
+    """Create the database if SPUR_DB_NAME names a new one."""
+    with connect("owner", "postgres", autocommit=True) as conn:
+        if not conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (db_name,)).fetchone():
+            conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(db_name)))
+
+
 def migrate(db_name: str) -> None:
     config = Config()
     config.set_main_option("script_location", str(Path(__file__).parent / "migrations"))
@@ -66,6 +73,7 @@ def create_checkpoint_tables(db_name: str) -> None:
 
 def main(db_name: str | None = None) -> None:
     name = db_name or Settings().db_name
+    ensure_database(name)
     ensure_roles(name)
     migrate(name)
     create_checkpoint_tables(name)

@@ -23,7 +23,7 @@ from spur.agents.signs import ROUTINE, known_signs
 from spur.db.connection import connect
 from spur.llm.client import ModelClient
 from spur.llm.types import BadReply, ModelRefused, Request
-from spur.tools.notes import safe_note
+from spur.tools.notes import safe_name, safe_note
 from spur.tools.snapshot import load_snapshot
 from spur.tools.toolbox import Toolbox, ToolError
 from spur.verification.claims import (
@@ -42,6 +42,7 @@ MAX_EXTRA_CALLS = 6
 MAX_TOKENS = 40_000
 NEVER_CLOSE_FROM = 0.8
 CLOSE_WITHOUT_PROOF_BELOW = 0.25
+RARE = 20
 PAST_CASES = ((0.2, 6), (0.4, 12), (0.8, 67), (1.01, 99))
 OUTCOME_STATUS = {"close": "closed", "monitor": "monitoring", "escalate": "escalated"}
 
@@ -81,10 +82,23 @@ class RunState(TypedDict, total=False):
     decision_id: int
 
 
-def risk_view(highest: float) -> dict[str, Any]:
-    """Say how many past cases with such a score were laundering (days 7 and 8, see D-062)."""
-    share = next(share for limit, share in PAST_CASES if highest < limit)
+def past_share(highest: float, measured: list[dict[str, Any]] | None) -> int | None:
+    """How many of 100 past cases with such a score were laundering, or None if nobody knows.
+
+    A model trained on own data brings its own numbers. The standard ones belong to the main model.
+    """
+    if measured is None:
+        return next(share for limit, share in PAST_CASES if highest < limit)
+    return next((band["percent"] for band in measured if highest < band["below"]), None)
+
+
+def risk_view(highest: float, share: int | None) -> dict[str, Any]:
     meaning = f"Of 100 past cases with a score in this range, about {share} were laundering."
+    if share is None:
+        meaning = (
+            "Nobody has measured how often cases with this score were laundering. The score only "
+            "ranks the cases, so judge this one by its findings."
+        )
     return {"risk_percent": round(100 * highest, 1), "risk_meaning": meaning}
 
 
@@ -103,6 +117,15 @@ class CaseAgent:
         notes = state.get("planted_notes")
         snapshot = load_snapshot(state["case_id"], hidden, self.db_name, notes)
         return Toolbox(snapshot, "note filter" not in state.get("without", []))
+
+    def measured_cases(self, state: RunState) -> list[dict[str, Any]] | None:
+        """What the case's own risk model stored about past cases, if it stored anything."""
+        with connect("app", self.db_name) as conn:
+            return conn.execute(
+                """SELECT metrics->'past_cases' FROM ops.model_versions
+                   JOIN ops.cases USING (model_version) WHERE case_id = %s""",
+                (state["case_id"],),
+            ).fetchone()[0]
 
     def ledger(self, state: RunState) -> list[LedgerEntry]:
         return [LedgerEntry.model_validate(entry) for entry in state["ledger"]]
@@ -279,6 +302,7 @@ class CaseAgent:
     ) -> tuple[dict[str, Any], int]:
         """Let a model weigh the checked findings. It never sees the raw evidence or the notes."""
         findings, tools = self.confirmed(state), self.tools_used(state)
+        share = past_share(highest, self.measured_cases(state))
         plain = " ".join(finding["claim"].rstrip(".") + "." for finding in findings)
         view = [
             {"by": f["agent"], "claim": f["claim"], "stance": f["stance"],
@@ -288,7 +312,7 @@ class CaseAgent:
         ]  # fmt: skip
         request = Request(
             agent=agent, instructions=instructions, tools=[tool],
-            document=compact(risk_view(highest) | {"findings": view}),
+            document=compact(risk_view(highest, share) | {"findings": view}),
         )  # fmt: skip
         allowed = Allowed({len(findings)}, percents={round(100 * highest, 1)})
         for finding in findings:
@@ -344,7 +368,9 @@ class CaseAgent:
             f["stance"] == "suspicious" and not only_about_size(f["values"], tools)
             for f in findings
         )
-        if not shows_normal and (accused or highest >= CLOSE_WITHOUT_PROOF_BELOW):
+        share = past_share(highest, self.measured_cases(state))
+        rarely = share is not None and share < RARE and highest < CLOSE_WITHOUT_PROOF_BELOW
+        if not shows_normal and (accused or not rarely):
             doubts.append((
                 "no confirmed finding shows normal behaviour",
                 "Which normal business explains these payments?",
@@ -361,6 +387,13 @@ class CaseAgent:
             doubts.append((
                 "a payment note in this case tries to give instructions",
                 "Who wrote the payment note that tries to give instructions, and why?",
+            ))  # fmt: skip
+        if toolbox.filter_notes and any(
+            safe_name(text)[1] for a in toolbox.data.accounts.values() for text in a.chosen_texts
+        ):
+            doubts.append((
+                "the name or details of an owner in this case try to give instructions",
+                "Who registered the owner whose details try to give instructions, and why?",
             ))  # fmt: skip
         if recommendation == "close" and doubts:
             recommendation, question = "monitor", doubts[-1][1]

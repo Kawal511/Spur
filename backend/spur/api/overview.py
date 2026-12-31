@@ -4,7 +4,7 @@ from datetime import date
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from spur.api.access import Database, role_needed
 from spur.api.cases import READERS, CaseFilter, CaseSummary, RiskWord, Status, rows, summaries
@@ -12,7 +12,8 @@ from spur.api.runs import RunSummary, latest_runs
 from spur.cases.describe import Pattern
 
 MODELS = {
-    "hybrid": "Hybrid (used by Spur)", "gnn": "Graph neural network", "xgboost": "XGBoost",
+    "hybrid": "Hybrid", "two_trees": "XGBoost and LightGBM",
+    "gnn": "Graph neural network", "xgboost": "XGBoost",
     "lightgbm": "LightGBM", "logistic": "Logistic regression", "rules": "Fixed rules",
 }  # fmt: skip
 router = APIRouter(tags=["overview"], dependencies=[role_needed(*READERS)])
@@ -42,6 +43,7 @@ class ModelResult(BaseModel):
     pr_auc: float
     precision: float | None
     recall: float | None
+    used: bool
 
 
 class Decisions(BaseModel):
@@ -57,9 +59,7 @@ class Results(BaseModel):
     laundering: int | None
     models: list[ModelResult]
     decisions: Decisions
-    note: str = Field(
-        default="Measured on synthetic payments that the models had never seen before.",
-    )
+    note: str
 
 
 @router.get("/overview")
@@ -108,7 +108,9 @@ def get_results(db: Database) -> Results:
     """Stored totals only. Nothing here says which payment or case was laundering."""
     model = rows(
         db,
-        """SELECT model_version, metrics->'fresh' AS fresh FROM ops.model_versions
+        """SELECT model_version, metrics->'fresh' AS fresh, kind,
+               (SELECT coalesce(bool_or(synthetic), false) FROM core.data_loads) AS synthetic
+           FROM ops.model_versions
            ORDER BY created_at DESC LIMIT 1""",
     )
     fresh: dict[str, Any] = (model[0]["fresh"] if model else None) or {}
@@ -119,6 +121,11 @@ def get_results(db: Database) -> Results:
                count(*) FILTER (WHERE action = 'edit') AS edited,
                count(*) FILTER (WHERE action = 'reject') AS rejected FROM ops.decisions""",
     )[0]
+    kind = model[0]["kind"] if model else None
+    payments = "synthetic payments" if model and model[0]["synthetic"] else "payments"
+    note = f"Measured on {payments} that the models had never seen before."
+    if kind == "rules":
+        note = "There was too little known laundering to train a model, so fixed rules are used."
     return Results(
         model_version=model[0]["model_version"] if model else None,
         payments=fresh.get("payments"),
@@ -128,8 +135,10 @@ def get_results(db: Database) -> Results:
                 key=key, name=name, pr_auc=scores[key]["pr_auc"],
                 precision=scores[key].get("at_threshold", {}).get("precision"),
                 recall=scores[key].get("at_threshold", {}).get("recall"),
+                used=key == kind,
             )
             for key, name in MODELS.items() if key in scores
         ],
         decisions=Decisions(**decided),
+        note=note,
     )  # fmt: skip

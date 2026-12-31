@@ -34,7 +34,7 @@ CREATE TABLE ops.cases (
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
 );
-COMMENT ON COLUMN ops.cases.visible_until IS 'Agents see no payment after this; see D-042';
+COMMENT ON COLUMN ops.cases.visible_until IS 'Agents see no payment after this';
 CREATE INDEX cases_queue_idx ON ops.cases (model_version, status, risk DESC);
 CREATE TABLE ops.case_alerts (
     alert_id integer PRIMARY KEY REFERENCES ops.alerts,

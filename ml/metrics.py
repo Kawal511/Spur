@@ -1,4 +1,4 @@
-"""Scores for rare events. Accuracy is left out on purpose; see decision D-015."""
+"""Scores for rare events. Accuracy is left out on purpose."""
 
 import numpy as np
 from sklearn.metrics import average_precision_score

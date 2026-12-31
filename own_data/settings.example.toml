@@ -1,0 +1,63 @@
+# Tell Spur which of your columns means what. Remove the lines that you do not need.
+# File names are looked up from the folder that holds this file. CSV and Parquet both work.
+
+name = "my-bank"      # small letters, numbers and hyphens
+synthetic = false     # true shows "synthetic data" in the website
+
+[payments]
+file = "../data/raw/payments.csv"
+# To read from PostgreSQL, set SPUR_SOURCE_URL in .env and use a query in place of file:
+# query = "SELECT * FROM payments WHERE booked_at >= '2025-01-01'"
+time = "booked_at"
+from_account = "sender_account"
+to_account = "receiver_account"
+amount = "amount"
+currency = "currency"
+# Optional
+from_bank = "sender_bank"
+to_bank = "receiver_bank"
+# amount_received = "amount_received"        # only if it can differ from amount
+# currency_received = "currency_received"
+type = "payment_type"
+note = "description"
+label = "is_laundering"                      # known laundering, needed to train a model
+
+# Optional: one row per account
+[accounts]
+file = "../data/raw/accounts.csv"
+account = "account_number"
+bank = "bank"
+owner = "customer_id"                        # links the accounts of one customer
+owner_name = "customer_name"
+# owner_kind = "customer_type"
+# contact_name = "director"                  # compared with the watchlist
+# birth_year = "director_birth_year"
+# sector = "industry"
+# size = "size"                              # micro, small, medium or large
+# segment = "segment"
+# customer_since = "customer_since"
+
+# Optional: people and companies to look for
+# [watchlist]
+# file = "../data/raw/watchlist.csv"
+# name = "name"
+# birth_year = "birth_year"
+# reason = "reason"
+
+[reading]
+# time_format = "%d/%m/%Y %H:%M"             # only if your times look different from 2025-01-31 14:05
+decimal_comma = false                        # true if amounts look like 1.234,50
+default_currency = "USD"                     # used where a payment has no currency
+laundering_values = ["1", "true", "yes", "y"]
+skip_bad_rows = false                        # true leaves out rows that cannot be read
+
+[training]
+alerts_per_day = 50
+
+# How many units make one US dollar. Needed for every currency other than USD.
+[units_per_usd]
+# EUR = 0.92
+
+# Match your payment types to: ACH, Bitcoin, Cash, Cheque, Credit Card, Reinvestment, Wire
+[payment_types]
+# "SEPA Instant" = "Wire"

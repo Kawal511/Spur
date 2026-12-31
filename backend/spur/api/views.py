@@ -44,7 +44,7 @@ class Customer(BaseModel):
     sector: str
     size: str
     segment: str
-    customer_since: date
+    customer_since: date | None
     owner_accounts: int
 
 

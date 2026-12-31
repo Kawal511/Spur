@@ -6,11 +6,12 @@ services:
     command: postgres -c shared_buffers=512MB -c maintenance_work_mem=512MB -c max_wal_size=4GB
     environment:
       POSTGRES_USER: spur_owner
-      POSTGRES_PASSWORD: ${SPUR_OWNER_PASSWORD:?run the init_env step in README.md first}
+      POSTGRES_PASSWORD: ${SPUR_OWNER_PASSWORD:?run the init_env step in docs/run.md first}
       POSTGRES_DB: ${SPUR_DB_NAME}
     ports: ["127.0.0.1:${SPUR_DB_PORT}:5432"]
     volumes: ["db_data:/var/lib/postgresql/data"]
     shm_size: 1gb
+    security_opt: ["no-new-privileges:true"]
     mem_limit: 3gb
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U spur_owner -d ${SPUR_DB_NAME}"]
@@ -20,6 +21,10 @@ services:
   setup:
     build: .
     command: python -m spur.db.setup
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
     environment:
       SPUR_DB_HOST: db
       SPUR_DB_PORT: 5432
@@ -34,12 +39,18 @@ services:
 
   api:
     build: .
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
     environment:
       SPUR_DB_HOST: db
       SPUR_DB_PORT: 5432
       SPUR_DB_NAME: ${SPUR_DB_NAME}
       SPUR_APP_PASSWORD: ${SPUR_APP_PASSWORD}
       SPUR_COOKIE_SECURE: ${SPUR_COOKIE_SECURE:-true}
+      SPUR_ALLOWED_HOSTS: ${SPUR_ALLOWED_HOSTS:-localhost,127.0.0.1}
+      SPUR_API_DOCS: ${SPUR_API_DOCS:-false}
     ports: ["127.0.0.1:8000:8000"]
     mem_limit: 512mb
     depends_on:
@@ -52,6 +63,10 @@ services:
   worker:
     build: .
     command: python -m spur.worker
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
     environment:
       SPUR_DB_HOST: db

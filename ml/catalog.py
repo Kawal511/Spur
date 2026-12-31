@@ -19,14 +19,19 @@ def explain(name: str, value: float) -> str | None:
     return SOURCE[name].explain(name, value)
 
 
+def build(root: Path) -> None:
+    """Write every feature file for the payments and accounts in a data folder."""
+    folder = root / "processed"
+    payments, accounts = folder / "transactions.parquet", folder / "accounts.parquet"
+    features.build(payments, accounts, folder / "features.parquet", root / "tmp")
+    habits.build(payments, folder / "habits.parquet")
+    owners.build(payments, accounts, folder / "owners.parquet")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build every feature file for a dataset")
     parser.add_argument("--root", type=Path, default=Path("data"))
-    folder = parser.parse_args().root / "processed"
-    payments, accounts = folder / "transactions.parquet", folder / "accounts.parquet"
-    features.build(payments, accounts, folder / "features.parquet", Path("data/tmp"))
-    habits.build(payments, folder / "habits.parquet")
-    owners.build(payments, accounts, folder / "owners.parquet")
+    build(parser.parse_args().root)
 
 
 if __name__ == "__main__":

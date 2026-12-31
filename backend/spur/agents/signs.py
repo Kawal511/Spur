@@ -1,4 +1,4 @@
-"""The few signs that code can state by itself, so that no agent has to notice them (D-056)."""
+"""The few signs that code can state by itself, so that no agent has to notice them."""
 
 from spur.verification.claims import Draft, LedgerEntry
 

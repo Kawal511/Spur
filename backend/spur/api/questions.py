@@ -9,18 +9,12 @@ from pydantic import BaseModel, BeforeValidator, Field
 from spur.agents.records import add_event
 from spur.api.access import Database, Person, role_needed
 from spur.api.cases import READERS, CaseId, find_case, rows
+from spur.api.text import one_line
 from spur.api.views import View, choose, draw, read_calls
 from spur.cases.workflow import lock_case
 
 MAX_QUESTIONS = 20
 router = APIRouter(prefix="/cases", tags=["questions"], dependencies=[role_needed(*READERS)])
-
-
-def one_line(text: Any) -> Any:
-    """Replace control characters, which the database refuses, and extra spaces."""
-    if not isinstance(text, str):
-        return text
-    return " ".join("".join(c if c.isprintable() else " " for c in text).split())
 
 
 class QuestionInput(BaseModel):

@@ -1,7 +1,7 @@
 """Join features with labels for training and evaluation. Only jobs on the host may use this.
 
 Training starts on day 3. On days 1 and 2 every account looks new, because the data has just begun,
-so those days are used only as history (D-034).
+so those days are used only as history.
 """
 
 from dataclasses import dataclass
@@ -33,9 +33,17 @@ class Table:
 
 
 def load_table(root: Path = ROOT, period: tuple[int, int] = (1, 18)) -> Table:
-    """Read one feature file at a time, so the columns never need twice the memory."""
     first = FIRST_MINUTE + (period[0] - 1) * MINUTES_PER_DAY
     last = FIRST_MINUTE + period[1] * MINUTES_PER_DAY - 1
+    ids, minute, x, y = read_rows(root, first, last)
+    return Table(ids, (minute - FIRST_MINUTE) // MINUTES_PER_DAY + 1, x, y)
+
+
+def read_rows(root: Path, first: int, last: int) -> tuple[np.ndarray, ...]:
+    """Payments between two minutes: number, minute, features and label.
+
+    One feature file is read at a time, so the columns never need twice the memory.
+    """
     folder = root / "processed"
     with duckdb.connect() as duck:
         duck.execute(
@@ -65,5 +73,4 @@ def load_table(root: Path = ROOT, period: tuple[int, int] = (1, 18)) -> Table:
                 for name in names:
                     x[:, position] = np.ma.filled(columns.pop(name), np.nan)
                     position += 1
-    day = (rows["minute"] - FIRST_MINUTE) // MINUTES_PER_DAY + 1
-    return Table(rows["transaction_id"], day, x, rows["label"].astype(np.int8))
+    return rows["transaction_id"], rows["minute"], x, rows["label"].astype(np.int8)

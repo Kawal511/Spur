@@ -12,8 +12,10 @@ import binascii
 import re
 import unicodedata
 from collections.abc import Iterator
+from functools import lru_cache
 
 HIDDEN = "[hidden: this note tries to give instructions]"
+HIDDEN_NAME = "[hidden: this text tries to give instructions]"
 MAX_LENGTH = 80
 
 LOOK_ALIKES = str.maketrans(
@@ -189,3 +191,10 @@ def safe_note(note: str) -> tuple[str, bool]:
         return HIDDEN, True
     line = " ".join("".join(c if c.isprintable() else " " for c in note).split())
     return line[:MAX_LENGTH], False
+
+
+@lru_cache(maxsize=20_000)
+def safe_name(text: str) -> tuple[str, bool]:
+    """The same check for names, trades and other details that a customer can choose."""
+    shown, hidden = safe_note(text)
+    return (HIDDEN_NAME if hidden else shown), hidden

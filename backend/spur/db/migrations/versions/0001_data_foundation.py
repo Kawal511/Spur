@@ -55,7 +55,7 @@ CREATE TABLE core.transactions (
 );
 CREATE INDEX transactions_from_idx ON core.transactions (from_account_id, occurred_at);
 CREATE INDEX transactions_to_idx ON core.transactions (to_account_id, occurred_at);
-COMMENT ON COLUMN core.transactions.transaction_id IS 'Issued by the loader; see decision D-023';
+COMMENT ON COLUMN core.transactions.transaction_id IS 'Issued by the loader';
 
 CREATE TABLE core.entity_profiles (
     entity_id text PRIMARY KEY REFERENCES core.entities,

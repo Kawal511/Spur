@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import json
+import re
 import secrets
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -12,7 +13,7 @@ import psycopg
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
-from spur.api.passwords import MIN_LENGTH, hash_password, password_matches
+from spur.api.passwords import MIN_LENGTH, hash_password, password_matches, weakness
 from spur.db.connection import connect
 from spur.settings import Settings
 
@@ -20,6 +21,7 @@ COOKIE = "spur_session"
 SESSION_HOURS = 8
 MAX_FAILURES = 5
 PersonRole = Literal["analyst", "manager", "admin"]
+USERNAME = re.compile(r"[a-z][a-z0-9._-]{2,31}")
 router = APIRouter(tags=["access"])
 
 
@@ -52,9 +54,14 @@ class SignedIn(BaseModel):
 
 
 class NewUser(BaseModel):
-    username: str = Field(pattern=r"^[a-z][a-z0-9._-]{2,31}$")
+    username: str = Field(pattern=f"^{USERNAME.pattern}$")
     password: str = Field(min_length=MIN_LENGTH, max_length=256)
     role: PersonRole
+
+
+class NewPassword(BaseModel):
+    current: str = Field(max_length=256)
+    new: str = Field(max_length=256)
 
 
 class User(BaseModel):
@@ -65,7 +72,7 @@ class User(BaseModel):
 
 
 def fingerprint(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
+    return hashlib.sha256(token.encode("utf-8", "surrogatepass")).hexdigest()
 
 
 def signed_in(
@@ -85,7 +92,9 @@ def signed_in(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Please sign in.")
     person = Person(*row)
     changes = request.method not in ("GET", "HEAD", "OPTIONS")
-    if changes and not hmac.compare_digest(x_csrf_token or "", person.csrf_token):
+    if changes and not hmac.compare_digest(
+        (x_csrf_token or "").encode(), person.csrf_token.encode()
+    ):
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "This request could not be confirmed. Reload the page."
         )
@@ -107,17 +116,16 @@ def role_needed(*roles: PersonRole):  # noqa: ANN201
 
 
 def add_login_event(db: psycopg.Connection, kind: str, username: str, user_id: int | None) -> None:
-    messages = {"login": "Signed in", "logout": "Signed out", "login_failed": "Sign-in failed"}
+    messages = {"login": "Signed in", "logout": "Signed out", "login_failed": "Sign-in failed",
+                "password_changed": "Changed the password"}  # fmt: skip
     db.execute(
         "INSERT INTO ops.audit_events (user_id, kind, message, detail) VALUES (%s, %s, %s, %s)",
         (user_id, kind, messages[kind], json.dumps({"username": username})),
     )
 
 
-@router.post("/auth/login")
-def login(credentials: Credentials, response: Response, db: Database) -> SignedIn:
-    """Start a session. Too many wrong passwords pause sign-in for that name for 15 minutes."""
-    username = credentials.username.strip().lower()
+def stop_guessing(db: psycopg.Connection, username: str) -> None:
+    """Count wrong passwords for one name. The lock makes guesses at the same time wait."""
     db.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"login:{username}",))
     failures = db.execute(
         """SELECT count(*) FROM ops.audit_events
@@ -130,6 +138,22 @@ def login(credentials: Credentials, response: Response, db: Database) -> SignedI
             status.HTTP_429_TOO_MANY_REQUESTS,
             "Too many wrong passwords. Wait 15 minutes, then try again.",
         )
+
+
+@router.post("/auth/login")
+def login(credentials: Credentials, response: Response, db: Database) -> SignedIn:
+    """Start a session. Too many wrong passwords pause sign-in for that name for 15 minutes.
+
+    Text that cannot be a username is not stored, because it may be a password typed too early.
+    """
+    username = credentials.username.strip().lower()
+    wrong = HTTPException(
+        status.HTTP_401_UNAUTHORIZED, "The username or password is wrong. Try again."
+    )
+    if not USERNAME.fullmatch(username):
+        password_matches(credentials.password, None)
+        raise wrong
+    stop_guessing(db, username)
     row = db.execute(
         "SELECT user_id, role, password_hash FROM ops.users WHERE username = %s AND active",
         (username,),
@@ -137,9 +161,7 @@ def login(credentials: Credentials, response: Response, db: Database) -> SignedI
     if not password_matches(credentials.password, row[2] if row else None):
         add_login_event(db, "login_failed", username, None)
         db.commit()
-        raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED, "The username or password is wrong. Try again."
-        )
+        raise wrong
     token, csrf_token = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     db.execute("DELETE FROM ops.sessions WHERE expires_at < now()")
     db.execute(
@@ -172,6 +194,32 @@ def who_am_i(person: SignedInPerson) -> SignedIn:
     return SignedIn(username=person.username, role=person.role, csrf_token=person.csrf_token)
 
 
+def save_password(db: psycopg.Connection, user_id: int, username: str, password: str) -> None:
+    """Whoever knew the old password is signed out everywhere."""
+    db.execute(
+        "UPDATE ops.users SET password_hash = %s WHERE user_id = %s",
+        (hash_password(password), user_id),
+    )
+    db.execute("DELETE FROM ops.sessions WHERE user_id = %s", (user_id,))
+    add_login_event(db, "password_changed", username, user_id)
+
+
+@router.post("/auth/password", status_code=status.HTTP_204_NO_CONTENT)
+def change_password(typed: NewPassword, db: Database, person: SignedInPerson) -> None:
+    """A stolen session is not enough: the current password is needed too."""
+    stop_guessing(db, person.username)
+    saved = db.execute(
+        "SELECT password_hash FROM ops.users WHERE user_id = %s", (person.user_id,)
+    ).fetchone()[0]
+    if not password_matches(typed.current, saved):
+        add_login_event(db, "login_failed", person.username, person.user_id)
+        db.commit()
+        raise HTTPException(status.HTTP_409_CONFLICT, "The current password is wrong.")
+    if problem := weakness(typed.new, person.username):
+        raise HTTPException(status.HTTP_409_CONFLICT, problem)
+    save_password(db, person.user_id, person.username, typed.new)
+
+
 def create_user(db: psycopg.Connection, user: NewUser, by: int | None = None) -> int | None:
     """Return the new ID, or nothing if the name is taken."""
     row = db.execute(
@@ -196,6 +244,8 @@ def list_users(db: Database) -> list[User]:
 
 @router.post("/users", status_code=status.HTTP_201_CREATED)
 def add_user(user: NewUser, db: Database, admin: Annotated[Person, role_needed("admin")]) -> User:
+    if problem := weakness(user.password, user.username):
+        raise HTTPException(status.HTTP_409_CONFLICT, problem)
     user_id = create_user(db, user, admin.user_id)
     if user_id is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "That username is taken. Choose another.")

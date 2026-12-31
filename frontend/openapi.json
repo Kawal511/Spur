@@ -137,7 +137,7 @@
             ]
           },
           "disclaimer": {
-            "default": "Synthetic data. AI drafts can be wrong until a person has reviewed them.",
+            "default": "AI drafts can be wrong until a person has reviewed them.",
             "title": "Disclaimer",
             "type": "string"
           },
@@ -272,6 +272,10 @@
             ],
             "title": "Run Id"
           },
+          "score_is_chance": {
+            "title": "Score Is Chance",
+            "type": "boolean"
+          },
           "size": {
             "anyOf": [
               {
@@ -297,6 +301,10 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
           },
           "system": {
             "anyOf": [
@@ -345,7 +353,9 @@
           "alert_list",
           "report",
           "decision",
-          "visible_until"
+          "visible_until",
+          "synthetic",
+          "score_is_chance"
         ],
         "title": "CaseDetail",
         "type": "object"
@@ -590,9 +600,16 @@
             "type": "string"
           },
           "customer_since": {
-            "format": "date",
-            "title": "Customer Since",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Since"
           },
           "kind": {
             "title": "Kind",
@@ -1251,6 +1268,10 @@
               }
             ],
             "title": "Recall"
+          },
+          "used": {
+            "title": "Used",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1258,7 +1279,8 @@
           "name",
           "pr_auc",
           "precision",
-          "recall"
+          "recall",
+          "used"
         ],
         "title": "ModelResult",
         "type": "object"
@@ -1310,6 +1332,26 @@
           "called_at"
         ],
         "title": "ModelUse",
+        "type": "object"
+      },
+      "NewPassword": {
+        "properties": {
+          "current": {
+            "maxLength": 256,
+            "title": "Current",
+            "type": "string"
+          },
+          "new": {
+            "maxLength": 256,
+            "title": "New",
+            "type": "string"
+          }
+        },
+        "required": [
+          "current",
+          "new"
+        ],
+        "title": "NewPassword",
         "type": "object"
       },
       "NewUser": {
@@ -1693,7 +1735,6 @@
             "type": "array"
           },
           "note": {
-            "default": "Measured on synthetic payments that the models had never seen before.",
             "title": "Note",
             "type": "string"
           },
@@ -1714,7 +1755,8 @@
           "payments",
           "laundering",
           "models",
-          "decisions"
+          "decisions",
+          "note"
         ],
         "title": "Results",
         "type": "object"
@@ -2271,7 +2313,7 @@
   "paths": {
     "/auth/login": {
       "post": {
-        "description": "Start a session. Too many wrong passwords pause sign-in for that name for 15 minutes.",
+        "description": "Start a session. Too many wrong passwords pause sign-in for that name for 15 minutes.\n\nText that cannot be a username is not stored, because it may be a password typed too early.",
         "operationId": "login_auth_login_post",
         "requestBody": {
           "content": {
@@ -2422,6 +2464,75 @@
           }
         },
         "summary": "Who Am I",
+        "tags": [
+          "access"
+        ]
+      }
+    },
+    "/auth/password": {
+      "post": {
+        "description": "A stolen session is not enough: the current password is needed too.",
+        "operationId": "change_password_auth_password_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "spur_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Spur Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Password",
         "tags": [
           "access"
         ]
@@ -2878,7 +2989,7 @@
     },
     "/cases/{case_id}/events": {
       "get": {
-        "description": "Send each step as it happens, and end once the case waits for a person.\n\nAfter a lost connection the browser sends the last event it saw, so nothing is missed.",
+        "description": "Send each step as it happens, and end once the case waits for a person.\n\nAfter a lost connection the browser sends the last event it saw, so nothing is missed. The\nconnection ends after five minutes, so that the browser has to show a valid session again.",
         "operationId": "stream_events_cases__case_id__events_get",
         "parameters": [
           {

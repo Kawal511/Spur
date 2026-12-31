@@ -15,7 +15,8 @@ import torch
 from ml import data, gnn, metrics, models
 from ml.catalog import NAMES
 from ml.evaluate import score_everything
-from ml.train import FOLDER, blend, fit_blend, scheme_groups
+from ml.scoring import blend, fit_blend, scheme_groups
+from ml.train import FOLDER
 
 SCORES = FOLDER / "papers.npz"
 RESULTS = Path("docs/reports/papers_comparison.json")

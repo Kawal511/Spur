@@ -1,7 +1,7 @@
 """Prepare days 1 to 10 of HI-Medium as a fresh test for the risk model.
 
 It goes to data/medium and never into the database. The models are not trained on it, and it is
-used only once every choice has been made on HI-Small (D-033).
+used only once every choice has been made on HI-Small.
 """
 
 from dataclasses import replace

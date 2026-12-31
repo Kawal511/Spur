@@ -19,6 +19,7 @@ LI-*.csv
 *.ubj
 *.npy
 *.npz
+/own_data/settings.toml
 
 # Python and tools
 .venv/
@@ -36,3 +37,7 @@ node_modules/
 .idea/
 .qodo/
 .claude/settings.local.json
+
+# Private working notes
+/notes/
+/CLAUDE.md

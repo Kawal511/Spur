@@ -1,4 +1,4 @@
-"""The exam, written down before it is run, so that results cannot influence the rules (D-060)."""
+"""The exam, written down before it is run, so that results cannot influence the rules."""
 
 import hashlib
 from dataclasses import asdict, dataclass, field

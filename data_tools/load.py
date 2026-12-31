@@ -16,6 +16,7 @@ import psycopg
 from psycopg import sql
 
 from data_tools.patterns import parse_patterns
+from spur.currency import UNITS_PER_USD
 from spur.db.connection import connect
 
 RAW_COLUMNS = [
@@ -59,7 +60,7 @@ class Dataset:
 
 
 def hi_small(raw_dir: Path = Path("data/raw")) -> Dataset:
-    """The first moment outside the main period is 11 September 2022; see decision D-002."""
+    """The first moment outside the main period is 11 September 2022."""
     return Dataset(
         raw_dir / "HI-Small_Trans.csv",
         raw_dir / "HI-Small_accounts.csv",
@@ -81,10 +82,10 @@ def check_header(path: Path, expected: str) -> None:
 
 
 def build_tables(duck: duckdb.DuckDBPyConnection, data: Dataset) -> None:
-    """Clean the files inside DuckDB. Bank codes lose their leading zeros here (D-004).
+    """Clean the files inside DuckDB. Bank codes lose their leading zeros here.
 
     The order of rows in the source file reveals laundering, so transaction IDs are reissued in
-    time order and shuffled within each minute. The original row numbers are restricted (D-023).
+    time order and shuffled within each minute. The original row numbers are restricted.
     """
     check_header(data.transactions, TRANSACTION_HEADER)
     check_header(data.accounts, ACCOUNT_HEADER)
@@ -248,10 +249,13 @@ def drop_transaction_indexes(conn: psycopg.Connection) -> list[str]:
 
 
 def copy_table(
-    duck: duckdb.DuckDBPyConnection, conn: psycopg.Connection, table: str, work_dir: Path
+    duck: duckdb.DuckDBPyConnection,
+    conn: psycopg.Connection,
+    table: str,
+    columns: str,
+    folder: Path,
 ) -> None:
-    columns = TABLES[table]
-    export = work_dir / f"{table}.csv"
+    export = folder / f"{table}.csv"
     duck.execute(
         f"COPY (SELECT {columns} FROM {table}) TO '{export.as_posix()}' (HEADER false)"  # noqa: S608
     )
@@ -265,25 +269,32 @@ def copy_table(
 
 
 def store(
-    duck: duckdb.DuckDBPyConnection, data: Dataset, hashes: dict[str, str], db_name: str | None
-) -> None:
-    """Replace the source tables in one transaction, so a failure leaves the old data in place."""
-    rows = {
-        data.transactions.name: count(duck, "raw_transactions"),
-        data.accounts.name: count(duck, "raw_accounts"),
-        data.patterns.name: count(duck, "pattern_rows"),
-    }
+    duck: duckdb.DuckDBPyConnection, tables: dict[str, str], sources: list[tuple[str, str, int]],
+    db_name: str | None, also_clear: tuple[str, ...] = (), synthetic: bool = True,
+) -> None:  # fmt: skip
+    """Replace the tables in one transaction, so a failure leaves the old data in place.
+
+    Each source is a name, a hash of its content and its number of rows.
+    """
     with tempfile.TemporaryDirectory() as folder, connect("owner", db_name) as conn:
-        conn.execute(f"TRUNCATE core.data_loads, {', '.join(TABLES)} CASCADE")
+        conn.execute(f"TRUNCATE {', '.join(['core.data_loads', *tables, *also_clear])} CASCADE")
         restore = drop_transaction_indexes(conn)
-        for table in TABLES:
-            copy_table(duck, conn, table, Path(folder))
+        for table, columns in tables.items():
+            copy_table(duck, conn, table, columns, Path(folder))
+        if "core.currencies" not in tables:
+            for name, units in UNITS_PER_USD.items():
+                conn.execute(
+                    """INSERT INTO core.currencies VALUES (%s, %s)
+                       ON CONFLICT (name) DO UPDATE SET units_per_usd = excluded.units_per_usd""",
+                    (name, units),
+                )
         for statement in restore:
             conn.execute(statement)
-        for name, total in rows.items():
+        for name, digest, total in sources:
             conn.execute(
-                "INSERT INTO core.data_loads (file_name, sha256, row_count) VALUES (%s, %s, %s)",
-                (name, hashes[name], total),
+                """INSERT INTO core.data_loads (file_name, sha256, row_count, synthetic)
+                   VALUES (%s, %s, %s, %s)""",
+                (name, digest, total, synthetic),
             )
     with connect("owner", db_name, autocommit=True) as conn:
         conn.execute("ANALYZE")
@@ -310,7 +321,9 @@ def load(
         match_schemes(duck, data)
         validate(duck)
         write_parquet(duck, output_dir)
-        store(duck, data, hashes, db_name)
+        rows = zip(data.files, ("raw_transactions", "raw_accounts", "pattern_rows"), strict=True)
+        sources = [(path.name, hashes[path.name], count(duck, table)) for path, table in rows]
+        store(duck, TABLES, sources, db_name)
     return True
 
 

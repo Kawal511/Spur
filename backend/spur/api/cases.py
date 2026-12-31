@@ -10,10 +10,11 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, stat
 from fastapi.concurrency import run_in_threadpool
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from psycopg.rows import dict_row
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, BeforeValidator, Field, computed_field
 
 from spur.agents.router import System
 from spur.api.access import Database, Person, role_needed
+from spur.api.text import one_line, several_lines
 from spur.cases import workflow
 from spur.cases.describe import Pattern
 from spur.currency import in_usd
@@ -32,6 +33,7 @@ RISK_BANDS: dict[RiskWord, tuple[float, float]] = {
 }  # fmt: skip
 WORKING = ("queued", "investigating", "deciding")
 POLL_SECONDS = 1.0
+LONGEST_STREAM = 300
 
 
 def risk_word(risk: float) -> RiskWord:
@@ -101,7 +103,9 @@ class CaseDetail(CaseSummary):
     report: Report | None
     decision: DecisionView | None
     visible_until: datetime
-    disclaimer: str = "Synthetic data. AI drafts can be wrong until a person has reviewed them."
+    disclaimer: str = "AI drafts can be wrong until a person has reviewed them."
+    synthetic: bool
+    score_is_chance: bool
 
 
 class AccountView(BaseModel):
@@ -175,9 +179,11 @@ class Started(BaseModel):
 
 class DecisionInput(BaseModel):
     action: workflow.Action
-    reason: str = Field(min_length=5, max_length=2000)
+    reason: Annotated[str, BeforeValidator(several_lines)] = Field(min_length=5, max_length=2000)
     outcome: workflow.Outcome | None = None
-    summary: str | None = Field(default=None, min_length=1, max_length=5000)
+    summary: Annotated[str | None, BeforeValidator(several_lines)] = Field(
+        default=None, min_length=1, max_length=5000
+    )
 
 
 class DecisionSaved(BaseModel):
@@ -253,7 +259,9 @@ class CaseFilter(BaseModel):
     risk: RiskWord | None = None
     pattern: Pattern | None = None
     day: date | None = None
-    q: str = Field(default="", max_length=80, description="Part of a name, or a case number")
+    q: Annotated[str, BeforeValidator(one_line)] = Field(
+        default="", max_length=80, description="Part of a name, or a case number"
+    )
 
     def where(self) -> tuple[str, dict[str, Any]]:
         """Only cases of the newest risk model. The words are values, never part of the query."""
@@ -349,8 +357,16 @@ def get_case(case_id: CaseId, db: Database) -> CaseDetail:
            FROM ops.decisions JOIN ops.users USING (user_id) WHERE run_id = %s""",
         (case["run_id"],),
     )
+    about = rows(
+        db,
+        """SELECT coalesce((metrics->>'measured')::boolean, true) AS score_is_chance,
+               (SELECT coalesce(bool_or(synthetic), false) FROM core.data_loads) AS synthetic
+           FROM ops.cases JOIN ops.model_versions USING (model_version) WHERE case_id = %s""",
+        (case_id,),
+    )[0]
     return CaseDetail(
         **case,
+        **about,
         models=[row["name"] for row in models],
         usage=Usage(**usage),
         alert_list=[AlertView(**row) for row in alerts],
@@ -442,10 +458,11 @@ async def stream_events(
 ) -> AsyncIterable[ServerSentEvent]:
     """Send each step as it happens, and end once the case waits for a person.
 
-    After a lost connection the browser sends the last event it saw, so nothing is missed.
+    After a lost connection the browser sends the last event it saw, so nothing is missed. The
+    connection ends after five minutes, so that the browser has to show a valid session again.
     """
     last = last_event_id
-    while True:
+    for _ in range(LONGEST_STREAM):
         case_status, news = await run_in_threadpool(look_for_news, case_id, last)
         for row in news:
             last = row["event_id"]

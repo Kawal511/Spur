@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     agent_password: SecretStr | None = None
     pipeline_password: SecretStr | None = None
     synth_password: SecretStr | None = None
+    source_url: SecretStr | None = None
     llm_providers: str = "fake"
     groq_api_key: SecretStr | None = None
     groq_model: str = "openai/gpt-oss-120b"
@@ -28,3 +29,5 @@ class Settings(BaseSettings):
     cerebras_budget_usd: float = 4.5
     eval_providers: str = "cerebras,gemini"
     cookie_secure: bool = True
+    allowed_hosts: str = "localhost,127.0.0.1"
+    api_docs: bool = False

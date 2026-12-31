@@ -53,6 +53,15 @@ export function useSignOut() {
   });
 }
 
+/** The server ends every session, so the sign-in page comes next. */
+export function useChangePassword() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (typed: { current: string; new: string }) => api<void>("/auth/password", "POST", typed),
+    onSuccess: () => startFresh(client, null),
+  });
+}
+
 export type Filter = { q?: string | null; pattern?: string | null; risk?: string | null; day?: string | null; status?: string | null };
 
 /** Lists look again every few seconds, but only while an agent works on one of their cases. */

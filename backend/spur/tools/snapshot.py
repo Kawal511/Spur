@@ -39,12 +39,17 @@ class Account:
     kind: str
     display_name: str
     principal_name: str
-    principal_birth_year: int
+    principal_birth_year: int | None
     sector: str
     turnover_band: str
     segment: str
-    customer_since: date
+    customer_since: date | None
     owner_accounts: int
+
+    @property
+    def chosen_texts(self) -> tuple[str, ...]:
+        """Details that the customer, not the bank, may have chosen."""
+        return self.display_name, self.principal_name, self.kind, self.sector, self.segment
 
 
 @dataclass(frozen=True)

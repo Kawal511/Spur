@@ -76,7 +76,7 @@ def test_indexes_and_foreign_keys_return_after_loading(loaded: str) -> None:
                       (SELECT count(*) FROM pg_constraint
                        WHERE conrelid = 'core.transactions'::regclass AND contype = 'f')"""
         ).fetchone()
-    assert found == (3, 2)
+    assert found == (3, 4)
 
 
 def test_unchanged_files_are_not_loaded_twice(

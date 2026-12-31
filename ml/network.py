@@ -1,7 +1,7 @@
 """Tried and not used: describe the payment network as it looked at the end of each day.
 
 Alone these features helped XGBoost, but they added nothing beside the graph network, so no model
-reads them. Kept so the result in docs/experiments.md can be repeated. Needs the experiments group.
+reads them. Kept so that the comparison can be repeated. Needs the experiments group.
 
 The ideas come from ExSTraQt (Tariq and others, arXiv 2604.02899): money flow over several hops,
 communities, pass-through money and cycles. The code is our own. Unlike the original, each snapshot

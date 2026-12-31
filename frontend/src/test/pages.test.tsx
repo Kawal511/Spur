@@ -56,6 +56,29 @@ describe("signing in", () => {
   });
 });
 
+describe("changing the password", () => {
+  const change = async (again: string) => {
+    const user = userEvent.setup(), { sent } = open("/account", { "POST /auth/password": new Response(null, { status: 204 }) });
+    await user.type(await screen.findByLabelText("Current password"), "old password here");
+    await user.type(screen.getByLabelText("New password"), "a much better sentence");
+    await user.type(screen.getByLabelText("New password again"), again);
+    await expectAccessible();
+    await user.click(screen.getByRole("button", { name: "Change password" }));
+    return sent;
+  };
+
+  it("sends both passwords and returns to the sign-in page", async () => {
+    const sent = await change("a much better sentence");
+    expect(sent).toEqual([{ path: "/auth/password", body: { current: "old password here", new: "a much better sentence" }, token: "token" }]);
+    await screen.findByRole("heading", { name: "Sign in" });
+  });
+
+  it("stops if the new passwords differ", async () => {
+    expect(await change("a much better sentense")).toEqual([]);
+    expect(screen.getByRole("alert").textContent).toBe("The two new passwords are different.");
+  });
+});
+
 describe("deciding", () => {
   const decide = async (work: (user: ReturnType<typeof userEvent.setup>) => Promise<void>) => {
     const user = userEvent.setup(), { sent } = open("/cases/7/decide", { "POST /cases/7/decision": { decision_id: 1, message: "ok" } });

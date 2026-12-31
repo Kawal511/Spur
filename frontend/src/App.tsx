@@ -5,6 +5,7 @@ import { onSignedOut } from "./api/client";
 import { startFresh, useMe } from "./api/hooks";
 import { Shell } from "./components/Shell";
 import { Failed, Loading } from "./components/ui";
+import { Account } from "./pages/Account";
 import { Agents } from "./pages/Agents";
 import { Ask } from "./pages/Ask";
 import { CaseFrame } from "./pages/CaseFrame";
@@ -31,6 +32,7 @@ export function App() {
       <Routes>
         <Route element={<Shell me={me.data} />}>
           <Route path="/people" element={<People me={me.data} />} />
+          <Route path="/account" element={<Account me={me.data} />} />
           <Route path="*" element={<Navigate to="/people" replace />} />
         </Route>
       </Routes>
@@ -50,6 +52,7 @@ export function App() {
         <Route path="/cases/:id/agents" element={<Agents />} />
         <Route path="/cases/:id/ask" element={<Ask />} />
         <Route path="/agents" element={<Runs />} />
+        <Route path="/account" element={<Account me={me.data} />} />
         <Route path="/results" element={<ResultsPage />} />
         <Route path="/people" element={<Navigate to="/" replace />} />
         <Route path="*" element={<NotFound />} />

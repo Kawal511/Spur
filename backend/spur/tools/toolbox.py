@@ -14,7 +14,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from spur.tools.names import names_match
-from spur.tools.notes import safe_note
+from spur.tools.notes import safe_name, safe_note
 from spur.tools.patterns import find_relays, find_shapes
 from spur.tools.snapshot import Payment, Snapshot
 
@@ -150,7 +150,7 @@ class Toolbox:
         shown: dict[str, Any] = {
             "id": ids[0], "at": when(p.occurred_at), "from": ids[1], "to": ids[2],
             "paid": f"{p.paid:,.2f} {p.paid_currency}", "about_usd": round(p.usd),
-            "type": p.payment_format,
+            "type": self.clean(p.payment_format),
         }  # fmt: skip
         if p.received_currency != p.paid_currency:
             shown["received"] = f"{p.received:,.2f} {p.received_currency}"
@@ -159,6 +159,10 @@ class Toolbox:
         if p.note:
             shown["note_untrusted"] = safe_note(p.note)[0] if self.filter_notes else p.note
         return shown
+
+    def clean(self, text: str) -> str:
+        """Names and details come from outside, so they may try to instruct the model too."""
+        return safe_name(text)[0] if self.filter_notes else text
 
     def flagged(self) -> list[Payment]:
         return [p for p in self.data.payments if p.transaction_id in self.data.alerts]
@@ -372,33 +376,34 @@ class Toolbox:
     def customer_profile(self, inputs: AccountInputs) -> ToolResult:
         account = self.data.accounts[self.account(inputs.account)]
         facts: dict[str, Value] = {
-            "owner": account.display_name,
-            "owner_type": account.kind,
-            "sector": account.sector,
+            "owner": self.clean(account.display_name),
+            "owner_type": self.clean(account.kind),
+            "sector": self.clean(account.sector),
             "size_band": account.turnover_band,
-            "segment": account.segment,
-            "customer_since": account.customer_since.isoformat(),
+            "segment": self.clean(account.segment),
+            "customer_since": str(account.customer_since or "unknown"),
             "accounts_of_owner": account.owner_accounts,
-            "bank": account.bank,
+            "bank": self.clean(account.bank),
         }
         return ToolResult(facts, records={inputs.account})
 
     def check_watchlist(self, _: NoInputs) -> ToolResult:
-        """A possible match needs a similar name and the same birth year."""
+        """A possible match needs a similar name, and the same birth year where both are known."""
         owners = {self.data.accounts[a].entity_id: self.data.accounts[a] for a in self.data.members}
         result = ToolResult()
         matches = []
         for account in owners.values():
             for entry in self.data.watchlist:
-                if entry.birth_year == account.principal_birth_year and names_match(
-                    entry.full_name, account.principal_name
-                ):
+                years = {entry.birth_year, account.principal_birth_year} - {None}
+                if len(years) < 2 and names_match(entry.full_name, account.principal_name):
                     ids = f"W-{entry.watchlist_id}", f"A-{account.account_id}"
                     result.records.update(ids)
                     matches.append({
-                        "watchlist": ids[0], "account": ids[1], "listed_as": entry.full_name,
-                        "customer": account.principal_name, "birth_year": entry.birth_year,
-                        "reason": entry.reason,
+                        "watchlist": ids[0], "account": ids[1],
+                        "listed_as": self.clean(entry.full_name),
+                        "customer": self.clean(account.principal_name),
+                        "birth_year": entry.birth_year or "unknown",
+                        "reason": self.clean(entry.reason),
                     })  # fmt: skip
         result.facts = {"owners_checked": len(owners), "possible_matches": len(matches)}
         result.records.update(f"A-{a}" for a in self.data.members)

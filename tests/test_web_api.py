@@ -145,7 +145,8 @@ def test_results_are_totals_and_need_the_right_role(described: str) -> None:
     assert results["models"] == [] and results["decisions"]["total"] == 0
     for path in ("/overview", "/counts", "/results", "/runs", f"{CASE_URL}/run"):
         assert signed_in("admin").get(path).status_code == 403, path
-        assert TestClient(site.app, base_url="https://x").get(f"/api{path}").status_code == 401
+        stranger = TestClient(site.app, base_url="https://localhost")
+        assert stranger.get(f"/api{path}").status_code == 401
 
 
 def test_the_website_opens_on_every_address(
@@ -154,7 +155,7 @@ def test_the_website_opens_on_every_address(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(site, "FILES", tmp_path)
-    browser = TestClient(site.app, base_url="https://testserver")
+    browser = TestClient(site.app, base_url="https://localhost")
     assert browser.get("/cases/1").status_code == 503
     (tmp_path / "index.html").write_text("<title>Spur</title>")
     for path in ("/", "/cases/1/evidence/held", "/../secret"):
@@ -163,9 +164,10 @@ def test_the_website_opens_on_every_address(
         assert "frame-ancestors 'none'" in answer.headers["content-security-policy"]
     assert browser.get("/api/health").json()["status"] == "ok"
     assert browser.get("/api/nothing").status_code == 404
+    assert browser.get("/", headers={"Host": "evil.example"}).status_code == 400
 
 
 def test_the_types_of_the_website_are_up_to_date() -> None:
-    """If this fails, run the two commands under "Website" in README.md again."""
+    """If this fails, run the two commands for a changed API in docs/run.md again."""
     saved = Path(__file__).parents[1] / "frontend" / "openapi.json"
     assert json.loads(saved.read_text(encoding="utf-8")) == json.loads(schema.description())

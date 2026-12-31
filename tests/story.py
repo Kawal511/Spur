@@ -101,6 +101,7 @@ def reset(db_name: str) -> None:
                checkpoints.checkpoint_writes"""
         )
         conn.execute("UPDATE ops.cases SET status = 'new'")
+        conn.execute("UPDATE ops.model_versions SET metrics = '{}'")
         set_all_scores(conn, 0.5)
         set_highest_score(conn, 0.7)
         set_note(conn, TRICK)

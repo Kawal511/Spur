@@ -7,7 +7,7 @@ export function ResultsPage() {
   const title = <header style={{ marginBottom: 20 }}><Title>Results</Title><p className="dim" style={{ marginTop: 4 }}>How well the parts of Spur work, measured and stored</p></header>;
   if (results.isPending) return <>{title}<Loading what="the results" /></>;
   if (results.isError) return <>{title}<Failed error={results.error} again={() => void results.refetch()} /></>;
-  const { models, payments, laundering, decisions, note } = results.data, best = models.find((model) => model.key === "hybrid");
+  const { models, payments, laundering, decisions, note } = results.data, best = models.find((model) => model.used);
   const ranked = [...models].sort((a, b) => b.pr_auc - a.pr_auc);
   return (
     <>
@@ -17,10 +17,10 @@ export function ResultsPage() {
           {ranked.length > 0 ? (
             <Panel title="Risk models compared" sub={`PR-AUC, from 0 to 1. ${note}`}>
               {ranked.map((model) => (
-                <div className="brow" key={model.key}><span>{model.name}</span><i aria-hidden="true" style={{ width: `${100 * model.pr_auc}%`, background: model.key === "hybrid" ? "var(--ink)" : "#A9ACA6" }} /><b>{model.pr_auc.toFixed(3)}</b></div>
+                <div className="brow" key={model.key}><span>{model.name}{model.used && " (used by Spur)"}</span><i aria-hidden="true" style={{ width: `${100 * model.pr_auc}%`, background: model.used ? "var(--ink)" : "#A9ACA6" }} /><b>{model.pr_auc.toFixed(3)}</b></div>
               ))}
             </Panel>
-          ) : <Panel title="Risk models"><p>No model has been tested yet.</p></Panel>}
+          ) : <Panel title="Risk models"><p>{results.data.model_version ? note : "No model has been tested yet."}</p></Panel>}
           {ranked.length > 0 && <Panel title="Precision and recall" flush><Table name="Precision and recall" head={["Model", "Precision", "Recall", "PR-AUC"]} numbers={[1, 2, 3]} rows={ranked.map((model) => [model.name, percent(model.precision), percent(model.recall), model.pr_auc.toFixed(3)])} /></Panel>}
         </div>
         <div className="stack">

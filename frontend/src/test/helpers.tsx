@@ -38,14 +38,14 @@ export const CASE: CaseDetail = {
   recommendation: "escalate", name: "Owner 1", pattern: "passed", key_fact: "Held the money for 21.6 hours", flagged_usd: 13918, size: 2, hours: 21.6, run_id: "r1", system: "team",
   models: [], usage: { model_calls: 1, input_tokens: 10, output_tokens: 5 }, alert_list: [{ transaction_id: 1, risk_percent: 99.7, reasons: ["First payment"] }], decision: null,
   report: { version: 1, written_by: "AI agent", is_draft: true, recommendation: "escalate", open_question: null, summary: "A-2 passed the money on.", notices: [], created_at: "2026-12-31T10:00:06Z" },
-  visible_until: "2022-09-09T10:02:00", disclaimer: "",
+  visible_until: "2022-09-09T10:02:00", disclaimer: "", synthetic: true, score_is_chance: true,
 };
 const GRAPH: Graph = { accounts: [1, 2, 3].map((id) => ({ account_id: id, in_case: true, owner: `Owner ${id}`, bank: "Bank", kind: "Partnership" })), payments: PAYMENTS };
 const ANSWERS: Record<string, unknown> = {
   "/auth/me": { username: "ana", role: "analyst", csrf_token: "token" }, "/cases/7": CASE, "/cases/7/graph": GRAPH, "/cases/7/evidence": EVIDENCE, "/cases/7/run": RUN, "/cases/7/audit": [],
   "/cases/7/questions": [], "/overview": { ready: [CASE], ready_total: 1, statuses: { awaiting_review: 1 }, last_run: RUN },
   "/counts": { days: ["2022-09-08"], groups: [{ pattern: "passed", risk: "high", cases: 1 }] }, "/cases": { total: 1, cases: [CASE] }, "/runs": [RUN],
-  "/results": { model_version: "m", payments: 10, laundering: 1, models: [{ key: "hybrid", name: "Hybrid", pr_auc: 0.68, precision: 0.59, recall: 0.62 }], decisions: { total: 0, approved: 0, edited: 0, rejected: 0 }, note: "Test" },
+  "/results": { model_version: "m", payments: 10, laundering: 1, models: [{ key: "hybrid", name: "Hybrid", pr_auc: 0.68, precision: 0.59, recall: 0.62, used: true }], decisions: { total: 0, approved: 0, edited: 0, rejected: 0 }, note: "Test" },
 };
 
 export type Sent = { path: string; body: unknown; token: string | null };

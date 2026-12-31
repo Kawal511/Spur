@@ -16,6 +16,8 @@ export interface paths {
         /**
          * Login
          * @description Start a session. Too many wrong passwords pause sign-in for that name for 15 minutes.
+         *
+         *     Text that cannot be a username is not stored, because it may be a password typed too early.
          */
         post: operations["login_auth_login_post"];
         delete?: never;
@@ -52,6 +54,26 @@ export interface paths {
         get: operations["who_am_i_auth_me_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change Password
+         * @description A stolen session is not enough: the current password is needed too.
+         */
+        post: operations["change_password_auth_password_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -140,7 +162,8 @@ export interface paths {
          * Stream Events
          * @description Send each step as it happens, and end once the case waits for a person.
          *
-         *     After a lost connection the browser sends the last event it saw, so nothing is missed.
+         *     After a lost connection the browser sends the last event it saw, so nothing is missed. The
+         *     connection ends after five minutes, so that the browser has to show a valid session again.
          */
         get: operations["stream_events_cases__case_id__events_get"];
         put?: never;
@@ -501,7 +524,7 @@ export interface components {
             decision: components["schemas"]["DecisionView"] | null;
             /**
              * Disclaimer
-             * @default Synthetic data. AI drafts can be wrong until a person has reviewed them.
+             * @default AI drafts can be wrong until a person has reviewed them.
              */
             disclaimer: string;
             /**
@@ -538,6 +561,8 @@ export interface components {
             risk_word: "high" | "medium" | "low";
             /** Run Id */
             run_id: string | null;
+            /** Score Is Chance */
+            score_is_chance: boolean;
             /** Size */
             size: number | null;
             /**
@@ -545,6 +570,8 @@ export interface components {
              * @enum {string}
              */
             status: "new" | "queued" | "investigating" | "awaiting_review" | "deciding" | "closed" | "monitoring" | "escalated" | "failed";
+            /** Synthetic */
+            synthetic: boolean;
             /** System */
             system: ("single" | "team") | null;
             usage: components["schemas"]["Usage"];
@@ -626,11 +653,8 @@ export interface components {
             account_id: number;
             /** Bank */
             bank: string;
-            /**
-             * Customer Since
-             * Format: date
-             */
-            customer_since: string;
+            /** Customer Since */
+            customer_since: string | null;
             /** Kind */
             kind: string;
             /** Owner */
@@ -859,6 +883,8 @@ export interface components {
             precision: number | null;
             /** Recall */
             recall: number | null;
+            /** Used */
+            used: boolean;
         };
         /** ModelUse */
         ModelUse: {
@@ -881,6 +907,13 @@ export interface components {
             output_tokens: number;
             /** Provider */
             provider: string;
+        };
+        /** NewPassword */
+        NewPassword: {
+            /** Current */
+            current: string;
+            /** New */
+            new: string;
         };
         /** NewUser */
         NewUser: {
@@ -1010,10 +1043,7 @@ export interface components {
             model_version: string | null;
             /** Models */
             models: components["schemas"]["ModelResult"][];
-            /**
-             * Note
-             * @default Measured on synthetic payments that the models had never seen before.
-             */
+            /** Note */
             note: string;
             /** Payments */
             payments: number | null;
@@ -1307,6 +1337,41 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SignedIn"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_password_auth_password_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                spur_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPassword"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

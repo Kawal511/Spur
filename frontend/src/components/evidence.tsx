@@ -110,7 +110,7 @@ function Changes({ view, names }: { view: View; names: Map<number, string> }) {
 function Customers({ view }: { view: View }) {
   const rows: [string, (one: View["accounts"][number]) => Cell][] = [
     ["Trade", (one) => one.sector], ["Legal form", (one) => one.kind], ["Turnover", (one) => sentence(one.size)], ["Segment", (one) => one.segment],
-    ["Bank", (one) => one.bank], ["Customer since", (one) => fullDay(one.customer_since)], ["Accounts of this owner", (one) => one.owner_accounts],
+    ["Bank", (one) => one.bank], ["Customer since", (one) => one.customer_since ? fullDay(one.customer_since) : "Unknown"], ["Accounts of this owner", (one) => one.owner_accounts],
   ];
   const shown = view.accounts.slice(0, 4);
   return (

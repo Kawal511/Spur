@@ -7,7 +7,7 @@ down_revision = "0003"
 
 CHANGES = """
 ALTER TABLE ops.reports ADD open_question text CHECK (open_question <> '');
-COMMENT ON COLUMN ops.reports.open_question IS 'What still has to be answered; see D-053';
+COMMENT ON COLUMN ops.reports.open_question IS 'What still has to be answered';
 CREATE TABLE ops.questions (
     question_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     case_id integer NOT NULL REFERENCES ops.cases,

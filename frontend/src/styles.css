@@ -240,6 +240,8 @@ ul.asks { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
   .dock { top: auto; bottom: 0; transform: none; width: 100%; flex-direction: row; border-radius: 20px 20px 0 0; justify-content: center; }
   .tabs { flex-direction: row; }
   .tab { height: 52px; }
+  .dock { gap: 6px; }
+  .dock > a:first-child { display: none; }
   .hero-main { padding: 20px; }
   .box { grid-template-columns: minmax(0, 1fr); }
   .wide > table.many, .wide > svg { min-width: 620px; }

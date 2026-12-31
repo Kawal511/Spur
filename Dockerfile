@@ -16,4 +16,4 @@ COPY backend/spur backend/spur
 COPY --from=web /web/dist frontend/dist
 RUN useradd --no-create-home spur
 USER spur
-CMD ["uvicorn", "spur.api.site:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "spur.api.site:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]

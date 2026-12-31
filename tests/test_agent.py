@@ -396,7 +396,7 @@ def test_long_evidence_is_shortened_but_facts_stay(story_case: int, story_db: st
 def test_low_scores_may_be_closed_without_proof(
     story_case: int, story_db: str, score: float, stance: str, expected: str
 ) -> None:
-    """Allowed under 25% if nothing is suspicious (D-067)."""
+    """Allowed under 25% if nothing is suspicious."""
     submit = submitting(
         finding("The owner works in the retail sector", "F6.sector") | {"stance": stance}
     )
@@ -412,7 +412,7 @@ def test_low_scores_may_be_closed_without_proof(
 def test_a_larger_payment_alone_does_not_block_closing_a_low_score(
     story_case: int, story_db: str, score: float, expected: str
 ) -> None:
-    """The writer is told that such a finding is only about size (D-067)."""
+    """The writer is told that such a finding is only about size."""
     documents: list[str] = []
     history: list[str] = []
 
@@ -456,3 +456,39 @@ def test_a_note_with_instructions_blocks_closing_at_every_score(
     worker(story_db, Actor(lambda request: closing(request) or submit(request))).work_once()
     recommendation, notices = ask(story_db, "SELECT recommendation, notices FROM ops.reports")[0]
     assert recommendation == "monitor" and "payment note" in notices[0]
+
+
+@pytest.mark.parametrize(
+    ("score", "past_cases", "expected"),
+    [
+        (0.15, None, "close"),
+        (0.15, [], "monitor"),
+        (0.15, [{"below": 0.2, "percent": None}], "monitor"),
+        (0.15, [{"below": 0.2, "percent": 30}], "monitor"),
+        (0.15, [{"below": 0.2, "percent": 5}], "close"),
+    ],
+)
+def test_easy_closing_needs_measured_scores(
+    story_case: int, story_db: str, score: float, past_cases: list | None, expected: str
+) -> None:
+    """A model trained on own data must show that such cases are rarely laundering."""
+    documents: list[str] = []
+    submit = submitting(
+        finding("The owner works in the retail sector", "F6.sector") | {"stance": "neutral"}
+    )
+
+    def answer(request: Request) -> tuple[str, dict[str, Any]] | None:
+        if request.agent == "report writer":
+            documents.append(request.document)
+        return closing(request) or submit(request)
+
+    metrics = {} if past_cases is None else {"past_cases": past_cases}
+    with connect("owner", story_db) as conn:
+        story.set_note(conn, "Invoice 4411")
+        story.set_all_scores(conn, score)
+        conn.execute("UPDATE ops.model_versions SET metrics = %s", (json.dumps(metrics),))
+    start(story_db)
+    worker(story_db, Actor(answer)).work_once()
+    assert ask(story_db, "SELECT recommendation FROM ops.reports") == [(expected,)]
+    known = past_cases is None or bool(past_cases and past_cases[0]["percent"])
+    assert ("Nobody has measured" in documents[0]) != known

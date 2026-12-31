@@ -7,8 +7,11 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import RequestResponseEndpoint
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from spur.api.main import app as api
+from spur.api.protect import Guard
+from spur.settings import Settings
 
 FILES = Path(os.environ.get("SPUR_WEB_FILES", "frontend/dist"))
 HEADERS = {
@@ -16,10 +19,10 @@ HEADERS = {
         "default-src 'self'; img-src 'self' data:; style-src 'self'; "
         "font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
     ),
-    "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "same-origin",
 }
 app = FastAPI(title="Spur website", docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(Guard)
 app.mount("/api", api)
 app.mount("/assets", StaticFiles(directory=FILES / "assets", check_dir=False), name="assets")
 
@@ -33,6 +36,9 @@ async def add_headers(request: Request, call_next: RequestResponseEndpoint) -> R
         if not request.url.path.startswith("/assets"):
             response.headers["Cache-Control"] = "no-cache"
     return response
+
+
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=Settings().allowed_hosts.split(","))
 
 
 @app.get("/{path:path}", response_model=None)

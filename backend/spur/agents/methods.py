@@ -70,7 +70,8 @@ LISTED_PEOPLE = Method(
     "companies close to them.",
     "An owner's name and birth year are close to a watchlist entry.",
     "Different people can share a name and a birth year.",
-    "Who the person really is, their public role and their family. Our watchlist is invented.",
+    "Who the person really is, their public role and their family."
+    " A watchlist holds only what was put in it.",
     *COUNCIL_OF_EUROPE,
 )
 ROUND_TRIPPING = Method(
@@ -99,7 +100,7 @@ SHELL_COMPANIES = Method(
     "A company with little or no real business moves money and hides the person behind it.",
     "A very small company receives large sums and sends most of them on within a day.",
     "New companies, holding companies and agents can move large sums with few staff.",
-    "Real owners, staff, addresses and contracts. The company's size and sector are invented.",
+    "Real owners, staff, addresses and contracts. The size and sector on file can be wrong.",
     *FFIEC_FLAGS,
 )
 PROFESSIONAL_NETWORKS = Method(
@@ -137,8 +138,7 @@ CASH_BUSINESSES = Method(
     "Criminal cash is mixed with the real sales of a business, so that all of it looks earned.",
     "At least half of a business's payments are in cash.",
     "Shops, cafes and markets take a lot of cash.",
-    "Real sales figures. The sector is invented, and cash is not a sign of laundering in this "
-    "dataset.",
+    "Real sales figures. The sector on file can be wrong, and cash alone proves nothing.",
     *APG_METHODS,
 )
 PASS_THROUGH = Method(
@@ -156,8 +156,8 @@ STRUCTURING = Method(
     "Structuring",
     "A large amount of cash is split into smaller parts to stay under a reporting limit, such as "
     "$10,000 in the United States.",
-    "Several payments just under $10,000. Neutral here: in this dataset they do not separate "
-    "laundering from normal payments.",
+    "Several payments just under $10,000. Neutral here: normal payments look the "
+    "same just as often.",
     "Prices and bills are often just under a round number.",
     "Why an amount was chosen, or cash paid in at different branches.",
     *FFIEC_STRUCTURING,

@@ -103,6 +103,8 @@ def build(transactions: Path, accounts: Path, output: Path) -> None:
     owners = {"so": codes[pay.sender], "ro": codes[pay.receiver]}
     apart = np.flatnonzero(owners["so"] != owners["ro"])
     pair = owners["so"] * (codes.max() + 1) + owners["ro"]
+    if codes.max() > 1 << 20:
+        pair = np.unique(pair, return_inverse=True)[1].astype(np.int64)
     order = np.lexsort((pay.ids, pair))
     new = np.zeros(len(pair), bool)
     new[order] = np.r_[True, np.diff(pair[order]) != 0]

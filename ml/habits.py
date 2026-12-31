@@ -13,9 +13,10 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from ml.features import FORMATS, UNITS_PER_USD
+from ml.features import FORMATS, rates_beside
 
-SPAN = 1 << 17
+SPAN = 1 << 21
+CODES = 1024
 RECENT = 30
 TWO_DAYS = 2880
 CHUNK = 40_000
@@ -82,29 +83,31 @@ class Side:
 
 
 def read_payments(transactions: Path) -> Payments:
+    rates = rates_beside(transactions)
     with duckdb.connect() as duck:
         found = duck.execute(
             """WITH rates AS (SELECT unnest(?::VARCHAR[]) AS currency, unnest(?::DOUBLE[]) AS units)
                SELECT transaction_id AS id, epoch(occurred_at)::BIGINT // 60 AS minute,
                    from_account_id::BIGINT AS s, to_account_id::BIGINT AS r,
                    amount_paid::DOUBLE / units AS usd,
-                   list_position(?::VARCHAR[], payment_format)::BIGINT - 1 AS kind,
+                   coalesce(list_position(?::VARCHAR[], payment_format),
+                       100 + hash(payment_format) % 900)::BIGINT - 1 AS kind,
                    list_position(?::VARCHAR[], paid_currency)::BIGINT - 1 AS currency
                FROM read_parquet(?) JOIN rates ON currency = paid_currency ORDER BY id""",
-            [list(UNITS_PER_USD), list(UNITS_PER_USD.values()), FORMATS, list(UNITS_PER_USD),
+            [list(rates), list(rates.values()), FORMATS, list(rates),
              transactions.as_posix()],
         ).fetchnumpy()  # fmt: skip
     values = {name: np.asarray(column) for name, column in found.items()}
     minute = values["minute"] - values["minute"].min()
     if minute.max() >= SPAN:
-        raise ValueError("The data covers more days than SPAN allows")
+        raise ValueError("The data covers more than four years. Load a shorter period")
     return Payments(values["id"], minute, values["s"], values["r"], values["usd"],
                     values["kind"], values["currency"])  # fmt: skip
 
 
 def times_before(account: np.ndarray, code: np.ndarray, minute: np.ndarray) -> np.ndarray:
     """How often the account did the same thing in earlier minutes."""
-    group = (account * 32 + code) * SPAN
+    group = (account * CODES + code) * SPAN
     known = np.sort(group + minute)
     return np.searchsorted(known, group + minute) - np.searchsorted(known, group)
 

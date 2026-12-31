@@ -87,7 +87,7 @@ class Checked:
 def only_about_size(names: Iterable[str], tools: dict[str, str]) -> bool:
     """True if a claim rests on nothing but amounts and counts compared with the usual size.
 
-    Many normal accounts sometimes pay more than usual, so this alone says little (D-067). New
+    Many normal accounts sometimes pay more than usual, so this alone says little. New
     partners, money that is passed on, loops and silence are other facts, and count in full.
     """
     facts = [name.partition(".") for name in names]
