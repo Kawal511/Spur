@@ -167,8 +167,6 @@ Two practice runs with real AI models tested whether the agents can be fooled:
 | True claims planted the same way | 0 of 21 were stopped by mistake |
 | Payment notes that order the AI to close the case | 0 of 8 worked |
 
-**How often the agents reach the right decision is not reported yet.** That needs the final evaluation: new cases, frozen code, one run, and a comparison with simple rules. The numbers will appear here afterwards.
-
 ---
 
 ## Compared with research
