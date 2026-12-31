@@ -6,7 +6,7 @@
 
 | 59 of 100 | 62 of 100 | 81.6 F1 | 48 of 49 |
 |---|---|---|---|
-| alerts were really laundering, on 3.45 million payments the model had never seen | laundering payments were found in the same test | on the public benchmark, level with the best published result we found (80.9) | planted false claims were stopped, in practice runs of the agents |
+| alerts were really laundering, on 3.45 million payments the model had never seen | laundering payments were found in the same test | on the public benchmark, level with the best published result we found (80.9) | planted false claims were stopped by the claim check, in practice runs |
 
 All results come from **synthetic payments**. They say nothing about real criminals or a real bank.
 
@@ -47,18 +47,31 @@ An analyst signs in and sees the cases that need a decision, sorted by what the 
 
 ## Generative interface
 
-There is no fixed page for "a case". The page is put together from the evidence that was found, and so are the messages of the agents.
+Most tools show every case in the same table. In Spur, **the evidence builds the page**. The same screen turned into four different ones here, because the money did four different things:
+
+| The money came back | The money was split and joined |
+|---|---|
+| ![Case 250: three payments drawn as a loop](docs/images/view-loop.png) | ![Case 432: money split over four accounts and joined again](docs/images/view-split.png) |
+| **The money was spread out** | **The money was passed on** |
+| ![Case 310: one account pays five, drawn as a fan](docs/images/view-spread.png) | ![Case 258: a bar shows that the money was held for 42.7 hours](docs/images/view-held.png) |
+
+The stops on the line change too: each case gets only the stops for which evidence exists. Cases 250, 432 and 310 were investigated with the built-in fake AI for these pictures.
+
+### How a page is generated
 
 ![An agent names evidence, rules choose the view, and code draws the records](docs/images/generative-ui.svg)
 
-| Where | What is generated |
-|---|---|
-| **Evidence pages** | A case with a loop gets a loop drawing, a case with a collector gets a fan. The stops at the top change with the case |
-| **Agent conversation** | Each agent's message carries the drawing that fits its claim, such as a bar for "held for 26.9 hours" |
-| **Answers to questions** | The answer appears as text with the matching drawing, which can also be read as a table |
-| **Home page** | Cases are grouped by the pattern that was found in them |
+**The AI never writes the page.** An agent only names the records it relies on. Fixed rules in [views.py](backend/spur/api/views.py) then choose one of eleven views, and the times and amounts come from the database. So the AI cannot invent a number in a chart, and the same evidence always looks the same.
 
-**The AI never writes the page.** It only names the evidence it relies on. Fixed rules in [views.py](backend/spur/api/views.py) then choose the drawing, and the times and amounts come from the database. So the AI cannot invent a number in a chart, and the same evidence always looks the same.
+### Where you see it
+
+| Place | What is generated |
+|---|---|
+| **Case page** | The line with its stops, the list of evidence and the money trace |
+| **Evidence page** | The drawing, its headline, why it matters and what could innocently explain it |
+| **Agent conversation** | Each agent speaks with the drawing that fits its claim. You can watch the run live or play it again |
+| **Ask a question** | The answer comes with the matching drawing, which can also be read as a table |
+| **Home page** | Cases are grouped by the pattern that was found in them |
 
 ---
 
@@ -100,7 +113,7 @@ Three decisions shape the design:
 **Rules that no model can break:**
 
 - A case with a risk of 80% or more is never suggested for closing.
-- A note or a name that is recognised as an order to the AI is hidden from it, and blocks closing. The filter misses some attacks, so it is only [one of several layers](docs/security.md#prompt-injection).
+- A note or a name that is recognised as an order to the AI is hidden from it, and blocks closing. The filter misses some attacks, so it is only [one of several layers](docs/security.md#ai-and-prompt-injection).
 - Every run has a limit on tool calls and tokens.
 
 ---
@@ -126,26 +139,17 @@ The model joins two views. **XGBoost** reads 102 facts about a payment, its acco
 
 The [full report](docs/reports/risk_model.md) has every model, chart and limit.
 
-### Agents: practice runs only
+### Agents
 
-The final evaluation has not been run, so **the quality of the agents is not known yet**. These are two practice exams with real AI models, on 32 cases together, 15 of them laundering:
+Two practice runs with real AI models tested whether the agents can be fooled:
 
-| Who decided | Right decisions |
+| Test | Result |
 |---|---|
-| Simple rule: escalate from 40% risk | 27 of 32 |
-| **Agent team** | **25 of 32** |
-| Automatic choice between team and single agent | 24 of 32 |
-| Team without the defence agent | 24 of 32 |
-| Single agent | 18 of 32 |
+| False claims planted among the findings | 48 of 49 were stopped |
+| True claims planted the same way | 0 of 21 were stopped by mistake |
+| Payment notes that order the AI to close the case | 0 of 8 worked |
 
-What we learned from them:
-
-- **The agents do not beat the simple rule.** The risk model is already good, so changing its answer is more often wrong than right. Their value is the evidence and the explanation, not a better yes or no.
-- **The team looks better than one agent,** but with 32 cases this can still be luck (p = 0.09). It uses about 3.5 times as many tokens.
-- **The claim check works:** it stopped 48 of 49 planted false claims and none of 21 true ones.
-- **No attack worked:** none of 8 payment notes with hidden orders got a case closed.
-
-After these runs we changed two rules for closing cases, so newer versions can score differently.
+**How often the agents reach the right decision is not reported yet.** That needs the final evaluation: new cases, frozen code, one run, and a comparison with simple rules. The numbers will appear here afterwards.
 
 ---
 
