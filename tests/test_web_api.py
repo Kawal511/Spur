@@ -62,8 +62,7 @@ def test_the_evidence_decides_the_view(ids: list[str], kind: str, payments: set[
     assert (choice.kind, choice.payments) == (kind, payments)
 
 
-def test_every_view_has_a_place_and_a_reason() -> None:
-    assert set(views.ORDER) == set(views.WHY)
+def test_every_view_has_a_place() -> None:
     assert set(views.SHAPES.values()) | set(views.TOOLS.values()) == set(views.ORDER)
 
 

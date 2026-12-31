@@ -2249,15 +2249,10 @@
             },
             "title": "Payments",
             "type": "array"
-          },
-          "why": {
-            "title": "Why",
-            "type": "string"
           }
         },
         "required": [
           "kind",
-          "why",
           "payments",
           "accounts",
           "facts"

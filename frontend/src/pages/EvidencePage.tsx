@@ -11,13 +11,12 @@ export function EvidencePage() {
   const base = `/cases/${found.case_id}`;
   if (!part) return <Card tone="blue" calm title="This evidence is not here"><p>The case may have a new investigation. <Link to={base}>Go to the overview</Link></p></Card>;
   const { view, claims } = part, about = KINDS[view.kind], next = evidence[at + 1], before = evidence[at - 1];
-  const figure = <Figure view={view} names={names} />, why = <p className="because"><b>{view.why.split(",")[0]}</b>,{view.why.split(",").slice(1).join(",")}. Our rules chose this view from the evidence.</p>;
   const suspicious = claims.some((claim) => claim.stance === "suspicious");
   return (
     <div className="cols">
       <div className="stack">
         <Panel title={headline(view)} sub={`Evidence ${at + 1} of ${evidence.length}, ${sideOf(part).toLowerCase()}`} flush={isTable(view)}>
-          {figure}{isTable(view) ? <div style={{ padding: "0 20px 18px" }}>{why}</div> : why}
+          <Figure view={view} names={names} />
         </Panel>
         {claims.length > 0 && (
           <Panel title="What the agents say about it" sub="Each claim was compared with the records">

@@ -1212,8 +1212,6 @@ export interface components {
             kind: "split" | "loop" | "collected" | "spread" | "held" | "in_out" | "before_after" | "amounts" | "customers" | "watchlist" | "flagged";
             /** Payments */
             payments: components["schemas"]["PaymentView"][];
-            /** Why */
-            why: string;
         };
     };
     responses: never;

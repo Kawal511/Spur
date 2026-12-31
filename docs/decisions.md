@@ -712,6 +712,7 @@ Accepted, 2026-12-31, phase 6
 **Decision:** Each piece of evidence gets a view that fits it: bands for a split, a time line for money that is passed on, a fan for many senders, a table for customers. Fixed rules choose the view from the records a claim cites, and draw it from the database.
 **Why:** The AI could choose a misleading chart or make up a number in it. Rules cost no extra AI tokens and give the same view every time.
 **Price:** A new kind of evidence needs a new rule. Until then it gets the general view.
+**Changed, 2026-12-31:** Each chart had a line that said why it was chosen. The owner found that it does not help to decide a case, so it is gone.
 **Learn:** "Generative" can mean that the page adapts to the data. It does not have to mean that a model writes the page.
 
 ## D-065: Show recorded steps, not made-up thinking

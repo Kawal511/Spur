@@ -161,7 +161,7 @@ describe("a chart with lines of very different size", () => {
 
   it("says nothing if the amounts are alike", async () => {
     show("collected", [paid(1, 1, 9, 100), paid(2, 2, 9, 110), paid(3, 3, 9, 120)]);
-    await screen.findByText(/because this is about/);
+    await screen.findByRole("img", { name: /received money from 3 accounts/ });
     expect(text()).not.toMatch(/of the money came from|drawn wider/);
   });
 });

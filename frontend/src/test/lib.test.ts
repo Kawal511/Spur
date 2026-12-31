@@ -40,7 +40,7 @@ describe("evidence", () => {
   it("writes headlines from the records", () => {
     expect(headline(EVIDENCE[0]!.view)).toBe("Owner 2 sent the same amount on after 21.6 hours");
     const split = [payment(1, 1, 2, "2022-09-01T01:00:00", 5), payment(2, 1, 3, "2022-09-01T02:00:00", 5), payment(3, 2, 9, "2022-09-01T03:00:00", 5), payment(4, 3, 9, "2022-09-01T04:00:00", 5)];
-    expect(headline({ kind: "split", why: "", payments: split, accounts: [], facts: [] })).toBe("Two accounts got money from Owner 1 and paid Owner 9");
+    expect(headline({ kind: "split", payments: split, accounts: [], facts: [] })).toBe("Two accounts got money from Owner 1 and paid Owner 9");
   });
 
   it("says when the claims disagree", () => {

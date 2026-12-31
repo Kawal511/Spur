@@ -42,7 +42,7 @@ export function Turn({ timed, clock, checked, names }: { timed: Timed; clock: nu
       {clock >= after && message.claims.length > 0 && <ul className="claims plain" style={{ marginTop: 10 }}>{message.claims.map((claim) => <Claim key={claim.number} claim={claim} checked={checked} names={names} />)}</ul>}
       {clock >= after + PACE.claims && message.views.map((part) => (
         <section key={part.view.kind} className="gen in" aria-label={headline(part.view)}>
-          <div className="gen-head"><div><b>{headline(part.view)}</b><br /><span className="small">{part.view.why}</span></div></div>
+          <div className="gen-head"><div><b>{headline(part.view)}</b></div></div>
           <div className={`gen-body${isTable(part.view) ? " flush" : ""}`}><Figure view={part.view} names={names} /></div>
         </section>
       ))}

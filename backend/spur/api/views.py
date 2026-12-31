@@ -32,19 +32,6 @@ TOOLS: dict[str, Kind] = {
     "customer_profile": "customers", "check_watchlist": "watchlist", "list_payments": "amounts",
     "case_overview": "flagged",
 }  # fmt: skip
-WHY: dict[Kind, str] = {
-    "split": "Bands, because this is about how the money was split",
-    "loop": "A loop, because the money returned to where it started",
-    "collected": "A fan, because many accounts paid the same one",
-    "spread": "A fan, because one account paid many others",
-    "held": "A time line, because this is about how long the money stayed",
-    "in_out": "Two bars, because this compares money in with money out",
-    "before_after": "Before and after, because this is about a change",
-    "amounts": "Bars, because this is about the size of payments",
-    "customers": "A comparison, because this is about who the customers are",
-    "watchlist": "A list, because each owner was checked by name",
-    "flagged": "Key figures, because this is about all flagged payments together",
-}
 RULES = "Pattern rules"
 router = APIRouter(prefix="/cases", tags=["evidence"], dependencies=[role_needed(*READERS)])
 
@@ -69,7 +56,6 @@ class FactSet(BaseModel):
 
 class View(BaseModel):
     kind: Kind
-    why: str
     payments: list[PaymentView]
     accounts: list[Customer]
     facts: list[FactSet]
@@ -247,7 +233,7 @@ def draw(db: Database, case_id: int, choice: Choice, calls: dict[int, dict[str, 
             )
         )
     return View(
-        kind=choice.kind, why=WHY[choice.kind], payments=[PaymentView(**p) for p in payments],
+        kind=choice.kind, payments=[PaymentView(**p) for p in payments],
         accounts=[Customer(**a) for a in accounts], facts=facts,
     )  # fmt: skip
 

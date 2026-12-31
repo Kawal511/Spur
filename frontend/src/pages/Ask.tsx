@@ -111,7 +111,7 @@ function Reply({ question, found, fresh }: { question: Question; found: CaseDeta
       <p className="said"><ClaimText text={text.slice(0, clock === Infinity ? undefined : Math.floor(clock / LETTER))} names={names} /></p>
       {view && clock >= text.length * LETTER && (
         <section className="gen in" aria-label={headline(view)}>
-          <div className="gen-head"><div><b>{headline(view)}</b><br /><span className="small">{view.why}</span></div>
+          <div className="gen-head"><div><b>{headline(view)}</b></div>
             {view.payments.length > 0 && !isTable(view) && <button type="button" className="btn side little" onClick={() => setFlat(!flat)}>{flat ? "Show as picture" : "Show as table"}</button>}</div>
           {flat ? <PaymentTable name={headline(view)} payments={view.payments} /> : <div className={`gen-body${isTable(view) ? " flush" : ""}`}><Figure view={view} names={names} /></div>}
         </section>

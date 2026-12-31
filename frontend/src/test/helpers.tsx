@@ -31,7 +31,7 @@ export const RUN: Run = {
   findings: [claim(1, "routine checks"), claim(2, "customer", { stance: "neutral" }), claim(3, "defence", { verified: false, problem: "Uses the word 'all' without proof" })],
 };
 export const EVIDENCE: Evidence[] = [
-  { view: { kind: "held", why: "A time line, because this is about how long the money stayed", payments: PAYMENTS, accounts: [], facts: [] }, claims: [claim(1, "routine checks")], found_by: ["routine checks"] },
+  { view: { kind: "held", payments: PAYMENTS, accounts: [], facts: [] }, claims: [claim(1, "routine checks")], found_by: ["routine checks"] },
 ];
 export const CASE: CaseDetail = {
   case_id: 7, status: "awaiting_review", risk_percent: 99.7, risk_word: "high", alerts: 2, accounts: 3, first_alert_at: "2022-09-07T12:27:00", last_alert_at: "2022-09-08T10:02:00",
