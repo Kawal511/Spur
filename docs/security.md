@@ -1,4 +1,4 @@
-![Security: what is protected, how it was tested, what is missing](images/security-banner.svg)
+![Security: what is protected, how it was tested, what is missing](/docs/images/security-banner.svg)
 
 Spur is built to run on one computer or behind your company's own login. **It is not ready to be opened to the internet as it is.** This page says what is protected, how that was tested, and what is still missing.
 
@@ -18,7 +18,7 @@ Spur is built to run on one computer or behind your company's own login. **It is
 
 Payers write notes, and customers choose their names. Both can contain orders for the AI.
 
-![Five layers: filter, few powers, proof, fixed rules, a person](images/security-layers.svg)
+![Five layers: filter, few powers, proof, fixed rules, a person](/docs/images/security-layers.svg)
 
 | Layer | What it does |
 |---|---|
