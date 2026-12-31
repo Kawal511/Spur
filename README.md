@@ -4,9 +4,9 @@
 
 [The problem](#the-problem) · [App flow](#app-flow) · [Generative interface](#generative-interface) · [Architecture](#architecture) · [Agents](#the-agents) · [Results](#results) · [Research](#compared-with-research) · [Run it](#run-it) · [Use your own data](own_data/README.md) · [Security](docs/security.md)
 
-| 59 of 100 | 62 of 100 | 81.6 F1 | 48 of 49 |
+| 59% right | 62% found | 81.6 F1 | 48 of 49 |
 |---|---|---|---|
-| alerts were really laundering, on 3.45 million payments the model had never seen | laundering payments were found in the same test | on the public benchmark, level with the best published result we found (80.9) | planted false claims were stopped by the claim check, in practice runs |
+| of the alerts, on 3.45 million payments the model had never seen. That is about 476 times better than a random pick | of all laundering in the same test. It is 93% when it follows a known pattern, and 5% when it does not | on the public benchmark, level with the best published result we found (80.9) | planted false claims were stopped by the claim check, in practice runs |
 
 All results come from **synthetic payments**. They say nothing about real criminals or a real bank.
 
@@ -128,11 +128,12 @@ The model joins two views. **XGBoost** reads 102 facts about a payment, its acco
 
 | On 3,452,878 fresh payments | Result | 95% range |
 |---|---|---|
-| Alerts that were right (precision) | 59.0% | 56.3 to 60.9% |
+| Alerts that were right (precision). A random pick: 0.12% | 59.0% | 56.3 to 60.9% |
 | Laundering found (recall) | 62.4% | 60.3 to 64.3% |
 | PR-AUC | 0.679 | 0.656 to 0.697 |
 | Gain over our first version, in PR-AUC | +0.101 | +0.091 to +0.110 |
 
+- **It rarely disturbs normal customers:** about 1 in 1,860 normal payments was flagged by mistake.
 - **It knows the known patterns:** it found 93.3% of laundering that follows a listed pattern, but only 5.3% of the rest.
 - **Its score can be trusted at the top:** of payments with a score of 80% or more, 98.5% were laundering.
 - **The test was fair:** every choice was fixed first, and then a separate dataset was scored once.

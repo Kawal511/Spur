@@ -513,21 +513,23 @@ def risk_model(results: dict) -> None:
     for i, (_, value, _) in enumerate(rows):
         p.text(f"{value:.3f}", 344 + 380 * value / 0.75, 213 + i * 52, 20, "bold")
     at = fresh["models"][results["chosen"]]["at_threshold"]
-    p.box(844, 108, 380, 194, INK, 20)
-    p.text(f"{100 * at['precision']:.0f} of 100", 872, 172, 46, "title", YELLOW)
-    p.lines(
-        "alerts were really laundering. Picking at random gives about 0.1.",
-        872,
-        210,
-        330,
-        20,
-        fill=WHITE,
-    )
-    p.box(844, 322, 380, 194, YELLOW, 20)
-    p.text(f"{100 * at['recall']:.0f} of 100", 872, 386, 46, "title")
-    p.lines(
-        f"laundering payments were found, among {fresh['payments']:,} payments.", 872, 424, 330, 20
-    )
+    chance = fresh["laundering"] / fresh["payments"]
+    groups = fresh["recall"]["pattern"]
+    rest = groups["No listed pattern"]
+    known = [group for name, group in groups.items() if name != "No listed pattern"]
+    of_known = sum(g["found"] for g in known) / sum(g["laundering"] for g in known)
+    cards = [
+        (108, INK, YELLOW, WHITE, f"{100 * at['precision']:.0f}% right",
+         f"of the alerts. A random pick is right {100 * chance:.2f}% of the time, "
+         f"so this is about {at['precision'] / chance:.0f} times better."),
+        (322, YELLOW, INK, INK, f"{100 * at['recall']:.0f}% found",
+         f"of all laundering. It is {100 * of_known:.0f}% when it follows a known pattern, "
+         f"and {100 * rest['recall']:.0f}% when it does not."),
+    ]  # fmt: skip
+    for y, fill, big, small, number, meaning in cards:
+        p.box(844, y, 380, 194, fill, 20)
+        p.text(number, 872, y + 64, 46, "title", big)
+        p.lines(meaning, 872, y + 102, 330, 20, fill=small)
     p.save("risk-model.svg")
 
 
